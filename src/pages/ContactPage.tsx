@@ -7,8 +7,8 @@ import {PageHead} from '../components/PageHead';
 import {RevealSection} from '../components/RevealSection';
 import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
-import {OFFICIAL_CONTACT} from '../data/contact';
 import type {ContactFormErrors, ContactFormValues} from '../types';
+import {buildMailtoUrl} from '../utils/cmsPayloads';
 import {buildWhatsAppInquiryUrl, validateContactForm} from '../utils/validation';
 
 interface SubmittedMessageRecord {
@@ -18,7 +18,7 @@ interface SubmittedMessageRecord {
 
 export function ContactPage() {
   const {language, t} = useLanguage();
-  const {submitContactMessage} = useFirebase();
+  const {submitContactMessage, contactSettings} = useFirebase();
   const [searchParams] = useSearchParams();
 
   const [values, setValues] = useState<ContactFormValues>({
@@ -88,7 +88,7 @@ export function ContactPage() {
 
   const buildMailtoHref = (payload: ContactFormValues) => {
     const body = `${payload.message.trim()}\n\n—\n${payload.fullName.trim()} (${payload.email.trim()})`;
-    return `${OFFICIAL_CONTACT.emailUrl}?subject=${encodeURIComponent(
+    return `${buildMailtoUrl(contactSettings.email)}?subject=${encodeURIComponent(
       payload.subject.trim()
     )}&body=${encodeURIComponent(body)}`;
   };
@@ -183,7 +183,11 @@ export function ContactPage() {
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <Button
-                    href={buildWhatsAppInquiryUrl(submittedRecord.values, language)}
+                    href={buildWhatsAppInquiryUrl(
+                      submittedRecord.values,
+                      language,
+                      contactSettings.whatsappUrl
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
                     variant="primary"

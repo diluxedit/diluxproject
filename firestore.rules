@@ -47,6 +47,13 @@ service cloud.firestore {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
 
+    function isValidHttpsUrl(val, maxLen) {
+      return val is string &&
+        val.size() >= 10 &&
+        val.size() <= maxLen &&
+        val.matches('^https://[^\\s]+$');
+    }
+
     function isValidImageRef(val) {
       return val is string &&
         val.size() >= 1 &&
@@ -119,6 +126,26 @@ service cloud.firestore {
         isStr(data.ctaDescriptionEn, 1, 500) &&
         isValidImageRef(data.brandLogoUrl) &&
         isValidImageRef(data.heroImageUrl) &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteContactSettings(data) {
+      return data.keys().hasAll([
+          'whatsappDisplay', 'whatsappUrl', 'email', 'tiktokHandle', 'tiktokUrl',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'whatsappDisplay', 'whatsappUrl', 'email', 'tiktokHandle', 'tiktokUrl',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isStr(data.whatsappDisplay, 5, 40) &&
+        isValidHttpsUrl(data.whatsappUrl, 250) &&
+        isStr(data.email, 5, 200) &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        isStr(data.tiktokHandle, 2, 80) &&
+        isValidHttpsUrl(data.tiktokUrl, 250) &&
         data.updatedBy == request.auth.uid &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -498,6 +525,23 @@ service cloud.firestore {
         hasValidUpdateTimestamps(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isValidId(messageId) && isAdmin();
+    }
+
+    // 9. Site Contact Settings (Official Contact & Email Configuration)
+    match /siteContactSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create: if isValidId(settingId) && isAdmin() &&
+        isValidSiteContactSettings(incoming()) &&
+        hasValidCreateTimestamps(incoming());
+      allow update: if isValidId(settingId) && isAdmin() &&
+        isValidSiteContactSettings(incoming()) &&
+        hasValidUpdateTimestamps(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'whatsappDisplay', 'whatsappUrl', 'email', 'tiktokHandle', 'tiktokUrl',
+          'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(settingId) && isAdmin();
     }
   }
 }

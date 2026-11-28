@@ -2,13 +2,13 @@ import {Mail, MessageCircle, Share2} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
-import {OFFICIAL_CONTACT} from '../data/contact';
+import {buildMailtoUrl} from '../utils/cmsPayloads';
 import {RevealSection} from './RevealSection';
 import {SafeImage} from './SafeImage';
 
 export function Footer() {
   const {t} = useLanguage();
-  const {divisions, homeSettings} = useFirebase();
+  const {divisions, homeSettings, contactSettings} = useFirebase();
 
   const navLinks = [
     {to: '/', label: t.nav.home},
@@ -94,33 +94,33 @@ export function Footer() {
             <ul className="space-y-3 text-sm">
               <li>
                 <a
-                  href={OFFICIAL_CONTACT.whatsappUrl}
+                  href={contactSettings.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2.5 text-slate-300 hover:text-[#60A5FA] transition-colors"
                 >
                   <MessageCircle className="w-4 h-4 text-[#60A5FA] shrink-0" />
-                  <span className="font-mono-tabular">{OFFICIAL_CONTACT.whatsappDisplay}</span>
+                  <span className="font-mono-tabular">{contactSettings.whatsappDisplay}</span>
                 </a>
               </li>
               <li>
                 <a
-                  href={OFFICIAL_CONTACT.emailUrl}
+                  href={buildMailtoUrl(contactSettings.email)}
                   className="inline-flex items-center gap-2.5 text-slate-300 hover:text-[#60A5FA] transition-colors"
                 >
                   <Mail className="w-4 h-4 text-[#60A5FA] shrink-0" />
-                  <span>{OFFICIAL_CONTACT.email}</span>
+                  <span>{contactSettings.email}</span>
                 </a>
               </li>
               <li>
                 <a
-                  href={OFFICIAL_CONTACT.tiktokUrl}
+                  href={contactSettings.tiktokUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2.5 text-slate-300 hover:text-[#60A5FA] transition-colors"
                 >
                   <Share2 className="w-4 h-4 text-[#60A5FA] shrink-0" />
-                  <span>{OFFICIAL_CONTACT.tiktokHandle}</span>
+                  <span>{contactSettings.tiktokHandle}</span>
                 </a>
               </li>
             </ul>

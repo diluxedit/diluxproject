@@ -15,7 +15,14 @@ import {
   isSafeImageRef,
   sanitizeImageRef,
 } from './imageMedia';
-import {serializeSiteHomePayload} from './cmsPayloads';
+import {
+  buildMailtoUrl,
+  normalizeTikTokUrl,
+  normalizeWhatsAppUrl,
+  serializeSiteContactPayload,
+  serializeSiteHomePayload,
+  validateSiteContactSettings,
+} from './cmsPayloads';
 import {
   computeStaggerDelayMs,
   getEntranceTimings,
@@ -105,7 +112,7 @@ test('validateContactForm catches invalid inputs and passes valid inputs', () =>
   assert.deepEqual(valid.errors, {});
 });
 
-test('buildWhatsAppInquiryUrl encodes official number and message payload', () => {
+test('buildWhatsAppInquiryUrl encodes official number, custom URL, and message payload', () => {
   const url = buildWhatsAppInquiryUrl(
     {
       fullName: 'Rina',
@@ -118,6 +125,18 @@ test('buildWhatsAppInquiryUrl encodes official number and message payload', () =
   assert.ok(url.startsWith('https://wa.me/6285900423380?text='));
   assert.ok(url.includes('Rina'));
   assert.ok(url.includes('Infrastruktur%20Jaringan'));
+
+  const customUrl = buildWhatsAppInquiryUrl(
+    {
+      fullName: 'Budi',
+      email: 'budi@example.com',
+      subject: 'Konsultasi',
+      message: 'Butuh penawaran proyek web baru.',
+    },
+    'id',
+    'https://wa.me/628111222333'
+  );
+  assert.ok(customUrl.startsWith('https://wa.me/628111222333?text='));
 });
 
 test('validateContactForm rejects oversized fields beyond database limits', () => {
@@ -215,4 +234,44 @@ test('isElementInRevealRange defers below-viewport elements and reveals visible 
   assert.equal(isElementInRevealRange(864, 1100, 900, 36), true);
   assert.equal(isElementInRevealRange(200, 500, 900, 36), true);
   assert.equal(isElementInRevealRange(-400, -100, 900, 36), true);
+});
+
+test('validateSiteContactSettings and normalizers reject invalid inputs and format links cleanly', () => {
+  assert.equal(normalizeWhatsAppUrl('081234567890'), 'https://wa.me/6281234567890');
+  assert.equal(normalizeWhatsAppUrl('https://wa.me/628199999999'), 'https://wa.me/628199999999');
+  assert.equal(normalizeTikTokUrl('@diluxofficial'), 'https://www.tiktok.com/@diluxofficial');
+  assert.equal(buildMailtoUrl('hello@diluxgroup.my.id'), 'mailto:hello@diluxgroup.my.id');
+  assert.equal(buildMailtoUrl('javascript:alert(1)'), 'mailto:diluxedit@gmail.com');
+
+  const invalid = validateSiteContactSettings(
+    {
+      whatsappDisplay: '12',
+      whatsappUrl: 'http://wa.me/123',
+      email: 'not-an-email',
+      tiktokHandle: 'a',
+      tiktokUrl: 'javascript:alert(1)',
+    },
+    'id'
+  );
+  assert.equal(invalid.isValid, false);
+  assert.ok(invalid.errors.whatsappDisplay);
+  assert.ok(invalid.errors.whatsappUrl);
+  assert.ok(invalid.errors.email);
+  assert.ok(invalid.errors.tiktokHandle);
+  assert.ok(invalid.errors.tiktokUrl);
+
+  const validPayload = serializeSiteContactPayload(
+    {
+      whatsappDisplay: '0812-3456-7890',
+      whatsappUrl: 'https://wa.me/6281234567890',
+      email: 'hello@diluxgroup.my.id',
+      tiktokHandle: '@diluxgroup',
+      tiktokUrl: 'https://www.tiktok.com/@diluxgroup',
+    },
+    'admin-uid-1',
+    {createdAt: 'CREATED', updatedAt: 'UPDATED'}
+  );
+  assert.equal(validPayload.email, 'hello@diluxgroup.my.id');
+  assert.equal(validPayload.whatsappUrl, 'https://wa.me/6281234567890');
+  assert.equal(validPayload.updatedBy, 'admin-uid-1');
 });

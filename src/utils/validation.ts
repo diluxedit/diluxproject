@@ -64,7 +64,7 @@ export function validateContactForm(
 export function buildWhatsAppInquiryUrl(
   values: ContactFormValues,
   lang: Language,
-  whatsappNumberInternational = '6285900423380'
+  whatsappNumberOrUrl = '6285900423380'
 ): string {
   const greeting =
     lang === 'id'
@@ -81,5 +81,20 @@ export function buildWhatsAppInquiryUrl(
   ];
 
   const encoded = encodeURIComponent(lines.join('\n'));
-  return `https://wa.me/${whatsappNumberInternational}?text=${encoded}`;
+  const raw = whatsappNumberOrUrl.trim() || '6285900423380';
+
+  if (raw.startsWith('https://wa.me/message/')) {
+    const separator = raw.includes('?') ? '&' : '?';
+    return `${raw}${separator}text=${encoded}`;
+  }
+
+  const stripped = raw
+    .replace(/^https?:\/\/(?:api\.whatsapp\.com\/send\?phone=|wa\.me\/)/i, '')
+    .split(/[?&]/)[0]
+    .replace(/\D+/g, '');
+  const intlNumber = stripped.startsWith('0')
+    ? `62${stripped.slice(1)}`
+    : stripped || '6285900423380';
+
+  return `https://wa.me/${intlNumber}?text=${encoded}`;
 }

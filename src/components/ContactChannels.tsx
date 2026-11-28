@@ -1,35 +1,37 @@
 import {ArrowUpRight, Mail, MessageCircle, Share2} from 'lucide-react';
+import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
-import {OFFICIAL_CONTACT} from '../data/contact';
+import {buildMailtoUrl} from '../utils/cmsPayloads';
 
 export function ContactChannels({compact = false}: {compact?: boolean}) {
   const {t} = useLanguage();
+  const {contactSettings} = useFirebase();
 
   const channels = [
     {
       id: 'whatsapp',
       title: t.contact.whatsappTitle,
-      value: OFFICIAL_CONTACT.whatsappDisplay,
+      value: contactSettings.whatsappDisplay,
       action: t.contact.whatsappAction,
-      href: OFFICIAL_CONTACT.whatsappUrl,
+      href: contactSettings.whatsappUrl,
       icon: MessageCircle,
       external: true,
     },
     {
       id: 'email',
       title: t.contact.emailTitle,
-      value: OFFICIAL_CONTACT.email,
+      value: contactSettings.email,
       action: t.contact.emailAction,
-      href: OFFICIAL_CONTACT.emailUrl,
+      href: buildMailtoUrl(contactSettings.email),
       icon: Mail,
       external: false,
     },
     {
       id: 'tiktok',
       title: t.contact.tiktokTitle,
-      value: OFFICIAL_CONTACT.tiktokHandle,
+      value: contactSettings.tiktokHandle,
       action: t.contact.tiktokAction,
-      href: OFFICIAL_CONTACT.tiktokUrl,
+      href: contactSettings.tiktokUrl,
       icon: Share2,
       external: true,
     },

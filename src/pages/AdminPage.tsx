@@ -11,10 +11,14 @@ import {
   Lock,
   LogOut,
   Mail,
+  MessageCircle,
   Newspaper,
   Package,
+  Phone,
   Plus,
   RefreshCw,
+  RotateCcw,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   Star,
@@ -42,7 +46,17 @@ import type {
   ServiceIconName,
   ServiceItem,
 } from '../types';
-import {type SiteHomeSettings, sanitizeSlug} from '../utils/cmsPayloads';
+import {
+  DEFAULT_SITE_CONTACT_SETTINGS,
+  type SiteContactSettings,
+  type SiteContactValidationErrors,
+  type SiteHomeSettings,
+  buildMailtoUrl,
+  normalizeTikTokUrl,
+  normalizeWhatsAppUrl,
+  sanitizeSlug,
+  validateSiteContactSettings,
+} from '../utils/cmsPayloads';
 import {
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_HERO_IMAGE_URL,
@@ -51,6 +65,7 @@ import {
 
 type AdminTab =
   | 'home'
+  | 'contact'
   | 'media'
   | 'projects'
   | 'products'
@@ -207,6 +222,7 @@ export function AdminPage() {
     signInWithGoogleRedirect,
     signOutAdmin,
     homeSettings,
+    contactSettings,
     divisions,
     services,
     products,
@@ -217,6 +233,7 @@ export function AdminPage() {
     firestoreSyncedCounts,
     seedInitialDataToFirestore,
     saveHomeSettings,
+    saveContactSettings,
     saveDivision,
     saveService,
     deleteService,
@@ -250,6 +267,14 @@ export function AdminPage() {
   useEffect(() => {
     setHomeDraft(homeSettings);
   }, [homeSettings]);
+
+  // Contact & Email settings draft
+  const [contactDraft, setContactDraft] = useState<SiteContactSettings>(contactSettings);
+  const [contactErrors, setContactErrors] = useState<SiteContactValidationErrors>({});
+  useEffect(() => {
+    setContactDraft(contactSettings);
+    setContactErrors({});
+  }, [contactSettings]);
 
   // Project editor state
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
@@ -299,6 +324,7 @@ export function AdminPage() {
 
   const hasUnseededCollections =
     firestoreSyncedCounts.siteSettings === 0 ||
+    firestoreSyncedCounts.siteContactSettings === 0 ||
     firestoreSyncedCounts.divisions === 0 ||
     firestoreSyncedCounts.services === 0 ||
     firestoreSyncedCounts.products === 0 ||
@@ -426,6 +452,32 @@ export function AdminPage() {
     setStatusMessage(null);
     try {
       await saveHomeSettings(homeDraft);
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSaveContactSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const validation = validateSiteContactSettings(contactDraft, language);
+    if (!validation.isValid) {
+      setContactErrors(validation.errors);
+      return;
+    }
+    setContactErrors({});
+    setBusyAction(true);
+    setStatusMessage(null);
+    try {
+      await saveContactSettings({
+        whatsappDisplay: contactDraft.whatsappDisplay.trim(),
+        whatsappUrl: contactDraft.whatsappUrl.trim(),
+        email: contactDraft.email.trim(),
+        tiktokHandle: contactDraft.tiktokHandle.trim(),
+        tiktokUrl: contactDraft.tiktokUrl.trim(),
+      });
       notify('success', t.admin.saveSuccess);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : t.admin.actionError);
@@ -955,10 +1007,12 @@ export function AdminPage() {
                       : t.admin.seedSyncedDescription}
                   </p>
                   <p className="text-xs text-[#64748B] font-mono-tabular">
-                    Home: {firestoreSyncedCounts.siteSettings} · Divisi: {firestoreSyncedCounts.divisions}{' '}
-                    · Layanan: {firestoreSyncedCounts.services} · Produk: {firestoreSyncedCounts.products}{' '}
-                    · Proyek: {firestoreSyncedCounts.projects} · Wawasan: {firestoreSyncedCounts.articles}{' '}
-                    · Pesan: {contactMessages.length}
+                    Home: {firestoreSyncedCounts.siteSettings} · Kontak:{' '}
+                    {firestoreSyncedCounts.siteContactSettings} · Divisi:{' '}
+                    {firestoreSyncedCounts.divisions} · Layanan: {firestoreSyncedCounts.services} ·
+                    Produk: {firestoreSyncedCounts.products} · Proyek:{' '}
+                    {firestoreSyncedCounts.projects} · Wawasan: {firestoreSyncedCounts.articles} ·
+                    Pesan: {contactMessages.length}
                   </p>
                 </div>
 
@@ -1004,6 +1058,7 @@ export function AdminPage() {
                   {(
                     [
                       {id: 'home', label: t.admin.tabs.home, icon: LayoutDashboard},
+                      {id: 'contact', label: t.admin.tabs.contact, icon: Phone},
                       {id: 'media', label: t.admin.tabs.media, icon: ImageIcon},
                       {id: 'projects', label: t.admin.tabs.projects, icon: FolderKanban},
                       {id: 'products', label: t.admin.tabs.products, icon: Package},
@@ -1432,6 +1487,278 @@ export function AdminPage() {
                           ))}
                         </ul>
                       </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 1A: CONTACT & EMAIL SETTINGS */}
+              {activeTab === 'contact' && (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  <form
+                    onSubmit={(e) => void handleSaveContactSettings(e)}
+                    noValidate
+                    className="lg:col-span-7 liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-6"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/70 pb-4">
+                      <div>
+                        <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                          {t.admin.contactTab.title}
+                        </h2>
+                        <p className="mt-1 text-xs sm:text-sm text-[#64748B] max-w-xl">
+                          {t.admin.contactTab.subtitle}
+                        </p>
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={busyAction}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors cursor-pointer disabled:opacity-60 shadow-sm shrink-0"
+                      >
+                        <Check className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {busyAction ? t.admin.savingButton : t.admin.contactTab.saveButton}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-5">
+                      <div>
+                        <label htmlFor="admin-contact-email" className={labelClass}>
+                          {t.admin.contactTab.emailLabel}
+                        </label>
+                        <input
+                          id="admin-contact-email"
+                          type="email"
+                          maxLength={200}
+                          required
+                          placeholder={t.admin.contactTab.emailPlaceholder}
+                          value={contactDraft.email}
+                          onChange={(e) => {
+                            setContactDraft({...contactDraft, email: e.target.value});
+                            if (contactErrors.email) {
+                              setContactErrors((prev) => ({...prev, email: undefined}));
+                            }
+                          }}
+                          className={inputClass}
+                        />
+                        <p className="mt-1.5 text-xs text-[#64748B]">
+                          {t.admin.contactTab.emailHelper}
+                        </p>
+                        {contactErrors.email && (
+                          <p className="mt-1 text-xs text-red-600">{contactErrors.email}</p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="admin-contact-wa-display" className={labelClass}>
+                            {t.admin.contactTab.whatsappDisplayLabel}
+                          </label>
+                          <input
+                            id="admin-contact-wa-display"
+                            type="text"
+                            maxLength={40}
+                            required
+                            placeholder={t.admin.contactTab.whatsappDisplayPlaceholder}
+                            value={contactDraft.whatsappDisplay}
+                            onChange={(e) => {
+                              setContactDraft({...contactDraft, whatsappDisplay: e.target.value});
+                              if (contactErrors.whatsappDisplay) {
+                                setContactErrors((prev) => ({...prev, whatsappDisplay: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          <p className="mt-1.5 text-xs text-[#64748B]">
+                            {t.admin.contactTab.whatsappDisplayHelper}
+                          </p>
+                          {contactErrors.whatsappDisplay && (
+                            <p className="mt-1 text-xs text-red-600">
+                              {contactErrors.whatsappDisplay}
+                            </p>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <label htmlFor="admin-contact-wa-url" className="text-xs font-semibold text-[#0F172A]">
+                              {t.admin.contactTab.whatsappUrlLabel}
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const generated = normalizeWhatsAppUrl(
+                                  contactDraft.whatsappDisplay,
+                                  contactDraft.whatsappUrl
+                                );
+                                setContactDraft((prev) => ({...prev, whatsappUrl: generated}));
+                                setContactErrors((prev) => ({...prev, whatsappUrl: undefined}));
+                              }}
+                              className="text-[11px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
+                            >
+                              {t.admin.contactTab.syncWhatsappButton}
+                            </button>
+                          </div>
+                          <input
+                            id="admin-contact-wa-url"
+                            type="url"
+                            maxLength={250}
+                            required
+                            placeholder={t.admin.contactTab.whatsappUrlPlaceholder}
+                            value={contactDraft.whatsappUrl}
+                            onChange={(e) => {
+                              setContactDraft({...contactDraft, whatsappUrl: e.target.value});
+                              if (contactErrors.whatsappUrl) {
+                                setContactErrors((prev) => ({...prev, whatsappUrl: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          <p className="mt-1.5 text-xs text-[#64748B]">
+                            {t.admin.contactTab.whatsappUrlHelper}
+                          </p>
+                          {contactErrors.whatsappUrl && (
+                            <p className="mt-1 text-xs text-red-600">{contactErrors.whatsappUrl}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                          <label htmlFor="admin-contact-tiktok-handle" className={labelClass}>
+                            {t.admin.contactTab.tiktokHandleLabel}
+                          </label>
+                          <input
+                            id="admin-contact-tiktok-handle"
+                            type="text"
+                            maxLength={80}
+                            required
+                            placeholder={t.admin.contactTab.tiktokHandlePlaceholder}
+                            value={contactDraft.tiktokHandle}
+                            onChange={(e) => {
+                              setContactDraft({...contactDraft, tiktokHandle: e.target.value});
+                              if (contactErrors.tiktokHandle) {
+                                setContactErrors((prev) => ({...prev, tiktokHandle: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {contactErrors.tiktokHandle && (
+                            <p className="mt-1 text-xs text-red-600">{contactErrors.tiktokHandle}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <label htmlFor="admin-contact-tiktok-url" className="text-xs font-semibold text-[#0F172A]">
+                              {t.admin.contactTab.tiktokUrlLabel}
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const generated = normalizeTikTokUrl(
+                                  contactDraft.tiktokHandle,
+                                  contactDraft.tiktokUrl
+                                );
+                                setContactDraft((prev) => ({...prev, tiktokUrl: generated}));
+                                setContactErrors((prev) => ({...prev, tiktokUrl: undefined}));
+                              }}
+                              className="text-[11px] font-semibold text-[#2563EB] hover:text-[#1D4ED8] cursor-pointer"
+                            >
+                              {t.admin.contactTab.syncTiktokButton}
+                            </button>
+                          </div>
+                          <input
+                            id="admin-contact-tiktok-url"
+                            type="url"
+                            maxLength={250}
+                            required
+                            placeholder={t.admin.contactTab.tiktokUrlPlaceholder}
+                            value={contactDraft.tiktokUrl}
+                            onChange={(e) => {
+                              setContactDraft({...contactDraft, tiktokUrl: e.target.value});
+                              if (contactErrors.tiktokUrl) {
+                                setContactErrors((prev) => ({...prev, tiktokUrl: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {contactErrors.tiktokUrl && (
+                            <p className="mt-1 text-xs text-red-600">{contactErrors.tiktokUrl}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="pt-2 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContactDraft(DEFAULT_SITE_CONTACT_SETTINGS);
+                            setContactErrors({});
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#64748B] hover:text-[#0F172A] bg-white/75 border border-slate-200 rounded-xl transition-colors cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.admin.contactTab.resetDefaultButton}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+
+                  {/* Live Preview Card */}
+                  <div className="lg:col-span-5 dilux-glass-canvas-dark text-white rounded-2xl p-6 sm:p-8 space-y-5 border border-white/10">
+                    <div>
+                      <p className="text-xs font-semibold tracking-wider text-[#60A5FA]">
+                        {t.admin.contactTab.previewTitle}
+                      </p>
+                      <p className="mt-1 text-xs text-slate-300">
+                        {t.admin.contactTab.previewSubtitle}
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      <a
+                        href={normalizeWhatsAppUrl(contactDraft.whatsappUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-3 p-4 rounded-2xl liquid-glass-dark liquid-glass-dark-interactive"
+                      >
+                        <span className="inline-flex items-center gap-3 text-sm font-medium text-white">
+                          <MessageCircle className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
+                          <span>WhatsApp</span>
+                        </span>
+                        <span className="font-mono-tabular text-sm text-slate-200 truncate">
+                          {contactDraft.whatsappDisplay || '-'}
+                        </span>
+                      </a>
+
+                      <a
+                        href={buildMailtoUrl(contactDraft.email)}
+                        className="flex items-center justify-between gap-3 p-4 rounded-2xl liquid-glass-dark liquid-glass-dark-interactive"
+                      >
+                        <span className="inline-flex items-center gap-3 text-sm font-medium text-white">
+                          <Mail className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
+                          <span>Email</span>
+                        </span>
+                        <span className="text-sm text-slate-200 truncate">
+                          {contactDraft.email || '-'}
+                        </span>
+                      </a>
+
+                      <a
+                        href={normalizeTikTokUrl(contactDraft.tiktokUrl)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center justify-between gap-3 p-4 rounded-2xl liquid-glass-dark liquid-glass-dark-interactive"
+                      >
+                        <span className="inline-flex items-center gap-3 text-sm font-medium text-white">
+                          <Share2 className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
+                          <span>TikTok</span>
+                        </span>
+                        <span className="text-sm text-slate-200 truncate">
+                          {contactDraft.tiktokHandle || '-'}
+                        </span>
+                      </a>
                     </div>
                   </div>
                 </div>

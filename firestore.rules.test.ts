@@ -5,6 +5,7 @@ import {
   sanitizeSlug,
   sanitizeStringList,
   serializeSiteHomePayload,
+  serializeSiteContactPayload,
   serializeProjectPayload,
   serializeProductPayload,
   serializeArticlePayload,
@@ -174,5 +175,33 @@ test('serializeContactMessagePayload enforces field lengths and schema keys', ()
     'status',
     'subject',
     'updatedAt',
+  ]);
+});
+
+test('serializeSiteContactPayload guarantees firestore.rules schema keys, lengths, and https URLs', () => {
+  const safePayload = serializeSiteContactPayload(
+    {
+      whatsappDisplay: '085900423380',
+      whatsappUrl: 'javascript:alert(1)',
+      email: 'team@diluxgroup.my.id',
+      tiktokHandle: '@diluxofficial',
+      tiktokUrl: 'javascript:evil()',
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+
+  assert.equal(safePayload.email, 'team@diluxgroup.my.id');
+  assert.ok(safePayload.whatsappUrl.startsWith('https://'));
+  assert.ok(safePayload.tiktokUrl.startsWith('https://'));
+  assert.deepEqual(Object.keys(safePayload).sort(), [
+    'createdAt',
+    'email',
+    'tiktokHandle',
+    'tiktokUrl',
+    'updatedAt',
+    'updatedBy',
+    'whatsappDisplay',
+    'whatsappUrl',
   ]);
 });

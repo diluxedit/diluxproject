@@ -14,6 +14,7 @@ import type {
   ServiceItem,
 } from '../types';
 
+import {OFFICIAL_CONTACT} from '../data/contact';
 import {
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_HERO_IMAGE_URL,
@@ -92,6 +93,147 @@ export function serializeSiteHomePayload(
     ctaDescriptionEn: clampStr(input.ctaDescriptionEn, 500),
     brandLogoUrl: sanitizeImageRef(input.brandLogoUrl, DEFAULT_BRAND_LOGO_URL),
     heroImageUrl: sanitizeImageRef(input.heroImageUrl, DEFAULT_HERO_IMAGE_URL),
+    updatedBy: uid,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+}
+
+export interface SiteContactSettings {
+  whatsappDisplay: string;
+  whatsappUrl: string;
+  email: string;
+  tiktokHandle: string;
+  tiktokUrl: string;
+}
+
+export const DEFAULT_SITE_CONTACT_SETTINGS: SiteContactSettings = {
+  whatsappDisplay: OFFICIAL_CONTACT.whatsappDisplay,
+  whatsappUrl: OFFICIAL_CONTACT.whatsappUrl,
+  email: OFFICIAL_CONTACT.email,
+  tiktokHandle: OFFICIAL_CONTACT.tiktokHandle,
+  tiktokUrl: OFFICIAL_CONTACT.tiktokUrl,
+};
+
+const SIMPLE_EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const HTTPS_URL_REGEX = /^https:\/\/[^\s]+$/;
+
+export function sanitizeEmailAddress(
+  input: string,
+  fallback: string = OFFICIAL_CONTACT.email
+): string {
+  const trimmed = input.trim().slice(0, 200);
+  return trimmed.length >= 5 && SIMPLE_EMAIL_REGEX.test(trimmed) ? trimmed : fallback;
+}
+
+export function buildMailtoUrl(email: string): string {
+  return `mailto:${sanitizeEmailAddress(email)}`;
+}
+
+export function normalizeHttpsUrl(input: string, fallback: string): string {
+  const trimmed = input.trim().slice(0, 250);
+  return trimmed.length >= 10 && HTTPS_URL_REGEX.test(trimmed) ? trimmed : fallback;
+}
+
+export function normalizeWhatsAppUrl(
+  phoneOrUrl: string,
+  fallback: string = OFFICIAL_CONTACT.whatsappUrl
+): string {
+  const trimmed = phoneOrUrl.trim();
+  if (trimmed.length >= 10 && trimmed.length <= 250 && HTTPS_URL_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+  const digits = trimmed.replace(/\D+/g, '');
+  if (digits.length >= 8 && digits.length <= 18) {
+    const intl = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+    return `https://wa.me/${intl}`;
+  }
+  return fallback;
+}
+
+export function normalizeTikTokUrl(
+  handleOrUrl: string,
+  fallback: string = OFFICIAL_CONTACT.tiktokUrl
+): string {
+  const trimmed = handleOrUrl.trim();
+  if (trimmed.length >= 10 && trimmed.length <= 250 && HTTPS_URL_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+  const cleanHandle = trimmed.replace(/^@+/, '').replace(/\s+/g, '').slice(0, 80);
+  if (cleanHandle.length >= 2) {
+    return `https://www.tiktok.com/@${cleanHandle}`;
+  }
+  return fallback;
+}
+
+export type SiteContactValidationErrors = Partial<Record<keyof SiteContactSettings, string>>;
+
+export function validateSiteContactSettings(
+  input: SiteContactSettings,
+  lang: Language
+): {isValid: boolean; errors: SiteContactValidationErrors} {
+  const errors: SiteContactValidationErrors = {};
+  const whatsappDisplay = input.whatsappDisplay.trim();
+  const whatsappUrl = input.whatsappUrl.trim();
+  const email = input.email.trim();
+  const tiktokHandle = input.tiktokHandle.trim();
+  const tiktokUrl = input.tiktokUrl.trim();
+
+  if (whatsappDisplay.length < 5 || whatsappDisplay.length > 40) {
+    errors.whatsappDisplay =
+      lang === 'id'
+        ? 'Nomor tampilan WhatsApp harus 5–40 karakter.'
+        : 'WhatsApp display number must be 5–40 characters.';
+  }
+
+  if (whatsappUrl.length < 10 || whatsappUrl.length > 250 || !HTTPS_URL_REGEX.test(whatsappUrl)) {
+    errors.whatsappUrl =
+      lang === 'id'
+        ? 'Tautan WhatsApp harus berupa URL https:// yang valid (tanpa spasi).'
+        : 'WhatsApp link must be a valid https:// URL without spaces.';
+  }
+
+  if (email.length < 5 || email.length > 200 || !SIMPLE_EMAIL_REGEX.test(email)) {
+    errors.email =
+      lang === 'id'
+        ? 'Masukkan alamat email resmi yang valid (maksimal 200 karakter).'
+        : 'Please enter a valid official email address (max 200 characters).';
+  }
+
+  if (tiktokHandle.length < 2 || tiktokHandle.length > 80) {
+    errors.tiktokHandle =
+      lang === 'id'
+        ? 'Username TikTok harus 2–80 karakter.'
+        : 'TikTok handle must be 2–80 characters.';
+  }
+
+  if (tiktokUrl.length < 10 || tiktokUrl.length > 250 || !HTTPS_URL_REGEX.test(tiktokUrl)) {
+    errors.tiktokUrl =
+      lang === 'id'
+        ? 'Tautan TikTok harus berupa URL https:// yang valid (tanpa spasi).'
+        : 'TikTok URL must be a valid https:// URL without spaces.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function serializeSiteContactPayload(
+  input: SiteContactSettings,
+  uid: string,
+  timestamps: {createdAt: unknown; updatedAt: unknown}
+) {
+  return {
+    whatsappDisplay: clampStr(input.whatsappDisplay, 40, OFFICIAL_CONTACT.whatsappDisplay).padEnd(
+      5,
+      '0'
+    ),
+    whatsappUrl: normalizeWhatsAppUrl(input.whatsappUrl, OFFICIAL_CONTACT.whatsappUrl),
+    email: sanitizeEmailAddress(input.email, OFFICIAL_CONTACT.email),
+    tiktokHandle: clampStr(input.tiktokHandle, 80, OFFICIAL_CONTACT.tiktokHandle),
+    tiktokUrl: normalizeTikTokUrl(input.tiktokUrl, OFFICIAL_CONTACT.tiktokUrl),
     updatedBy: uid,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,

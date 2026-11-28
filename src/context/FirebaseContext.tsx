@@ -40,10 +40,15 @@ import type {
   ServiceItem,
 } from '../types';
 import {
+  DEFAULT_SITE_CONTACT_SETTINGS,
   ID_PATTERN,
+  type SiteContactSettings,
   type SiteHomeSettings,
   clampStr,
   generateContactMessageId,
+  normalizeTikTokUrl,
+  normalizeWhatsAppUrl,
+  sanitizeEmailAddress,
   sanitizeSlug,
   serializeArticlePayload,
   serializeContactMessagePayload,
@@ -51,6 +56,7 @@ import {
   serializeProductPayload,
   serializeProjectPayload,
   serializeServicePayload,
+  serializeSiteContactPayload,
   serializeSiteHomePayload,
 } from '../utils/cmsPayloads';
 
@@ -102,6 +108,8 @@ interface FirebaseContextValue {
   signOutAdmin: () => Promise<void>;
   homeSettings: SiteHomeSettings;
   hasFirestoreHomeSettings: boolean;
+  contactSettings: SiteContactSettings;
+  hasFirestoreContactSettings: boolean;
   divisions: Division[];
   services: ServiceItem[];
   products: ProductItem[];
@@ -111,6 +119,7 @@ interface FirebaseContextValue {
   contactMessages: ContactMessageItem[];
   firestoreSyncedCounts: {
     siteSettings: number;
+    siteContactSettings: number;
     divisions: number;
     services: number;
     products: number;
@@ -119,6 +128,7 @@ interface FirebaseContextValue {
   };
   seedInitialDataToFirestore: () => Promise<void>;
   saveHomeSettings: (settings: SiteHomeSettings) => Promise<void>;
+  saveContactSettings: (settings: SiteContactSettings) => Promise<void>;
   saveDivision: (division: Division, isNew?: boolean) => Promise<void>;
   saveService: (service: ServiceItem, isNew?: boolean) => Promise<void>;
   deleteService: (id: string) => Promise<void>;
@@ -179,6 +189,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
   const [redirectAuthErrorCode, setRedirectAuthErrorCode] = useState<string | null>(null);
 
   const [dbHomeSettings, setDbHomeSettings] = useState<SiteHomeSettings | null>(null);
+  const [dbContactSettings, setDbContactSettings] = useState<SiteContactSettings | null>(null);
   const [dbDivisions, setDbDivisions] = useState<Division[]>([]);
   const [dbServices, setDbServices] = useState<ServiceItem[]>([]);
   const [dbProducts, setDbProducts] = useState<ProductItem[]>([]);
@@ -264,6 +275,42 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
         }
       },
       (error) => handleFirestoreError(error, OperationType.GET, 'siteSettings/home')
+    );
+
+    const unsubContactSettings = onSnapshot(
+      doc(db, 'siteContactSettings', 'official'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data();
+          setDbContactSettings({
+            whatsappDisplay: clampStr(
+              String(d.whatsappDisplay || ''),
+              40,
+              DEFAULT_SITE_CONTACT_SETTINGS.whatsappDisplay
+            ),
+            whatsappUrl: normalizeWhatsAppUrl(
+              String(d.whatsappUrl || ''),
+              DEFAULT_SITE_CONTACT_SETTINGS.whatsappUrl
+            ),
+            email: sanitizeEmailAddress(
+              String(d.email || ''),
+              DEFAULT_SITE_CONTACT_SETTINGS.email
+            ),
+            tiktokHandle: clampStr(
+              String(d.tiktokHandle || ''),
+              80,
+              DEFAULT_SITE_CONTACT_SETTINGS.tiktokHandle
+            ),
+            tiktokUrl: normalizeTikTokUrl(
+              String(d.tiktokUrl || ''),
+              DEFAULT_SITE_CONTACT_SETTINGS.tiktokUrl
+            ),
+          });
+        } else {
+          setDbContactSettings(null);
+        }
+      },
+      (error) => handleFirestoreError(error, OperationType.GET, 'siteContactSettings/official')
     );
 
     const unsubDivisions = onSnapshot(
@@ -409,6 +456,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
 
     return () => {
       unsubHome();
+      unsubContactSettings();
       unsubDivisions();
       unsubServices();
       unsubProducts();
@@ -516,6 +564,16 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       );
     }
 
+    if (!dbContactSettings) {
+      batch.set(
+        doc(db, 'siteContactSettings', 'official'),
+        serializeSiteContactPayload(DEFAULT_SITE_CONTACT_SETTINGS, uid, {
+          createdAt: now,
+          updatedAt: now,
+        })
+      );
+    }
+
     if (dbDivisions.length === 0) {
       SEED_DIVISIONS.forEach((div, idx) => {
         batch.set(
@@ -595,6 +653,20 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       await setDoc(docRef, serializeSiteHomePayload(settings, uid, timestamps));
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'siteSettings/home');
+    }
+  };
+
+  const saveContactSettings = async (settings: SiteContactSettings) => {
+    const uid = requireAdminUid();
+    const docRef = doc(db, 'siteContactSettings', 'official');
+    try {
+      const existingSnap = await getDoc(docRef);
+      const timestamps = existingSnap.exists()
+        ? {createdAt: existingSnap.data().createdAt, updatedAt: serverTimestamp()}
+        : {createdAt: serverTimestamp(), updatedAt: serverTimestamp()};
+      await setDoc(docRef, serializeSiteContactPayload(settings, uid, timestamps));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'siteContactSettings/official');
     }
   };
 
@@ -814,6 +886,8 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       signOutAdmin,
       homeSettings: dbHomeSettings ?? DEFAULT_HOME_SETTINGS,
       hasFirestoreHomeSettings: Boolean(dbHomeSettings),
+      contactSettings: dbContactSettings ?? DEFAULT_SITE_CONTACT_SETTINGS,
+      hasFirestoreContactSettings: Boolean(dbContactSettings),
       divisions: effectiveDivisions,
       services: effectiveServices,
       products: effectiveProducts,
@@ -823,6 +897,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       contactMessages,
       firestoreSyncedCounts: {
         siteSettings: dbHomeSettings ? 1 : 0,
+        siteContactSettings: dbContactSettings ? 1 : 0,
         divisions: dbDivisions.length,
         services: dbServices.length,
         products: dbProducts.length,
@@ -831,6 +906,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       },
       seedInitialDataToFirestore,
       saveHomeSettings,
+      saveContactSettings,
       saveDivision,
       saveService,
       deleteService,
@@ -853,6 +929,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       adminCheckReady,
       redirectAuthErrorCode,
       dbHomeSettings,
+      dbContactSettings,
       effectiveDivisions,
       effectiveServices,
       effectiveProducts,

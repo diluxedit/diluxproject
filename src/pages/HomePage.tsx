@@ -15,11 +15,12 @@ import {SafeImage} from '../components/SafeImage';
 import {SectionHeader} from '../components/SectionHeader';
 import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
-import {OFFICIAL_CONTACT} from '../data/contact';
+import {buildMailtoUrl} from '../utils/cmsPayloads';
 
 export function HomePage() {
   const {language, t} = useLanguage();
-  const {homeSettings, divisions, services, products, projects, articles} = useFirebase();
+  const {homeSettings, contactSettings, divisions, services, products, projects, articles} =
+    useFirebase();
 
   const flaggedServices = services.filter((s) => s.featured);
   const featuredServices = flaggedServices.length > 0 ? flaggedServices : services.slice(0, 4);
@@ -378,7 +379,7 @@ export function HomePage() {
             <div className="lg:col-span-5 grid grid-cols-1 gap-3">
               <RevealSection delayIndex={0} variant="scale">
                 <a
-                  href={OFFICIAL_CONTACT.whatsappUrl}
+                  href={contactSettings.whatsappUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between gap-4 p-4 rounded-2xl liquid-glass-dark liquid-glass-dark-interactive"
@@ -388,25 +389,25 @@ export function HomePage() {
                     <span>WhatsApp</span>
                   </span>
                   <span className="font-mono-tabular text-sm text-slate-200">
-                    {OFFICIAL_CONTACT.whatsappDisplay}
+                    {contactSettings.whatsappDisplay}
                   </span>
                 </a>
               </RevealSection>
               <RevealSection delayIndex={1} variant="scale">
                 <a
-                  href={OFFICIAL_CONTACT.emailUrl}
+                  href={buildMailtoUrl(contactSettings.email)}
                   className="flex items-center justify-between gap-4 p-4 rounded-2xl liquid-glass-dark liquid-glass-dark-interactive"
                 >
                   <span className="inline-flex items-center gap-3 text-sm font-medium text-white">
                     <Mail className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
                     <span>Email</span>
                   </span>
-                  <span className="text-sm text-slate-200">{OFFICIAL_CONTACT.email}</span>
+                  <span className="text-sm text-slate-200">{contactSettings.email}</span>
                 </a>
               </RevealSection>
               <RevealSection delayIndex={2} variant="scale">
                 <a
-                  href={OFFICIAL_CONTACT.tiktokUrl}
+                  href={contactSettings.tiktokUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="flex items-center justify-between gap-4 p-4 rounded-2xl liquid-glass-dark liquid-glass-dark-interactive"
@@ -415,7 +416,7 @@ export function HomePage() {
                     <Share2 className="w-4 h-4 text-[#60A5FA]" aria-hidden="true" />
                     <span>TikTok</span>
                   </span>
-                  <span className="text-sm text-slate-200">{OFFICIAL_CONTACT.tiktokHandle}</span>
+                  <span className="text-sm text-slate-200">{contactSettings.tiktokHandle}</span>
                 </a>
               </RevealSection>
             </div>
