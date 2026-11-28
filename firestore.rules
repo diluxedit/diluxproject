@@ -151,6 +151,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFounderAchievement(data) {
+      return data.keys().hasAll([
+          'titleId', 'titleEn', 'organizerId', 'organizerEn',
+          'categoryId', 'categoryEn', 'year', 'descriptionId', 'descriptionEn',
+          'sortOrder', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'titleId', 'titleEn', 'organizerId', 'organizerEn',
+          'categoryId', 'categoryEn', 'year', 'descriptionId', 'descriptionEn',
+          'sortOrder', 'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isStr(data.titleId, 1, 200) &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.organizerId, 1, 160) &&
+        isStr(data.organizerEn, 1, 160) &&
+        isStr(data.categoryId, 1, 80) &&
+        isStr(data.categoryEn, 1, 80) &&
+        isStr(data.year, 4, 16) &&
+        isStr(data.descriptionId, 1, 600) &&
+        isStr(data.descriptionEn, 1, 600) &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidDivision(data) {
       return data.keys().hasAll([
           'slug', 'name', 'shortLabelId', 'shortLabelEn', 'icon',
@@ -542,6 +568,24 @@ service cloud.firestore {
           'updatedBy', 'updatedAt'
         ]);
       allow delete: if isValidId(settingId) && isAdmin();
+    }
+
+    // 10. Founder Achievements (Publicly readable milestones; Admin CRUD only)
+    match /founderAchievements/{achievementId} {
+      allow get: if isValidId(achievementId);
+      allow list: if true;
+      allow create: if isValidId(achievementId) && isAdmin() &&
+        isValidFounderAchievement(incoming()) &&
+        hasValidCreateTimestamps(incoming());
+      allow update: if isValidId(achievementId) && isAdmin() &&
+        isValidFounderAchievement(incoming()) &&
+        hasValidUpdateTimestamps(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleId', 'titleEn', 'organizerId', 'organizerEn',
+          'categoryId', 'categoryEn', 'year', 'descriptionId', 'descriptionEn',
+          'sortOrder', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(achievementId) && isAdmin();
     }
   }
 }

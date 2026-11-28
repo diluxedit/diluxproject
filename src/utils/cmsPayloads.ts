@@ -5,6 +5,7 @@ import type {
   ContactMessageStatus,
   Division,
   DivisionIconName,
+  FounderAchievementItem,
   Language,
   ProductCategory,
   ProductItem,
@@ -424,6 +425,95 @@ export function serializeContactMessagePayload(
     language: language === 'en' ? 'en' : 'id',
     sourcePath: clampStr(sourcePath, 120, '/contact'),
     status,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+}
+
+export type FounderAchievementValidationErrors = Partial<
+  Record<'title' | 'organizer' | 'category' | 'year' | 'description', string>
+>;
+
+export function validateFounderAchievement(
+  item: FounderAchievementItem,
+  lang: Language
+): {isValid: boolean; errors: FounderAchievementValidationErrors} {
+  const errors: FounderAchievementValidationErrors = {};
+  const titleId = item.title.id.trim();
+  const titleEn = item.title.en.trim();
+  const organizerId = item.organizer.id.trim();
+  const organizerEn = item.organizer.en.trim();
+  const categoryId = item.category.id.trim();
+  const categoryEn = item.category.en.trim();
+  const year = item.year.trim();
+  const descId = item.description.id.trim();
+  const descEn = item.description.en.trim();
+
+  if (Math.max(titleId.length, titleEn.length) < 2) {
+    errors.title =
+      lang === 'id'
+        ? 'Judul prestasi minimal 2 karakter.'
+        : 'Achievement title must be at least 2 characters.';
+  }
+
+  if (Math.max(organizerId.length, organizerEn.length) < 2) {
+    errors.organizer =
+      lang === 'id'
+        ? 'Penyelenggara atau tingkat prestasi minimal 2 karakter.'
+        : 'Organizer or level must be at least 2 characters.';
+  }
+
+  if (Math.max(categoryId.length, categoryEn.length) < 2) {
+    errors.category =
+      lang === 'id'
+        ? 'Kategori prestasi minimal 2 karakter.'
+        : 'Category must be at least 2 characters.';
+  }
+
+  if (year.length < 4 || year.length > 16) {
+    errors.year =
+      lang === 'id' ? 'Tahun harus 4–16 karakter (mis. 2026).' : 'Year must be 4–16 characters.';
+  }
+
+  if (Math.max(descId.length, descEn.length) < 4) {
+    errors.description =
+      lang === 'id'
+        ? 'Deskripsi singkat prestasi minimal 4 karakter.'
+        : 'Brief achievement description must be at least 4 characters.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function serializeFounderAchievementPayload(
+  item: FounderAchievementItem,
+  uid: string,
+  timestamps: {createdAt: unknown; updatedAt: unknown}
+) {
+  const titlePrimary = item.title.id.trim() || item.title.en.trim();
+  const titleSecondary = item.title.en.trim() || item.title.id.trim();
+  const orgPrimary = item.organizer.id.trim() || item.organizer.en.trim();
+  const orgSecondary = item.organizer.en.trim() || item.organizer.id.trim();
+  const catPrimary = item.category.id.trim() || item.category.en.trim();
+  const catSecondary = item.category.en.trim() || item.category.id.trim();
+  const descPrimary = item.description.id.trim() || item.description.en.trim();
+  const descSecondary = item.description.en.trim() || item.description.id.trim();
+
+  return {
+    titleId: clampStr(titlePrimary, 200),
+    titleEn: clampStr(titleSecondary, 200),
+    organizerId: clampStr(orgPrimary, 160),
+    organizerEn: clampStr(orgSecondary, 160),
+    categoryId: clampStr(catPrimary, 80, 'Penghargaan'),
+    categoryEn: clampStr(catSecondary, 80, 'Achievement'),
+    year: clampStr(item.year, 16, '2026').padStart(4, '2'),
+    descriptionId: clampStr(descPrimary, 600),
+    descriptionEn: clampStr(descSecondary, 600),
+    sortOrder: Math.max(0, Math.min(1000, Number(item.sortOrder ?? 0))),
+    updatedBy: uid,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
   };

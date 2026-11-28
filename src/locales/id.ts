@@ -100,6 +100,11 @@ export const idLocale = {
     founderAffiliation: 'Siswa SMKN 2 Banjar',
     founderSummary:
       'DILUX GROUP didirikan oleh Tomi Setia Ramdani, Siswa SMKN 2 Banjar, dengan komitmen membangun ekosistem teknologi digital, pengembangan perangkat lunak, serta inovasi kreatif secara terstruktur dan berkelanjutan.',
+    founderAchievementsTitle: 'Prestasi Founder',
+    founderAchievementsSubtitle:
+      'Rekam jejak pencapaian, penghargaan, dan partisipasi resmi pendiri DILUX GROUP.',
+    founderAchievementsEmpty:
+      'Belum ada prestasi founder yang dipublikasikan. Pengurus dapat menambahkannya kapan saja melalui Portal Admin.',
     visionTitle: 'Visi',
     visionStatement:
       'Menjadi kelompok teknologi digital yang inovatif, adaptif, dan mampu menghadirkan solusi teknologi yang memberikan nilai nyata.',
@@ -347,6 +352,7 @@ export const idLocale = {
     tabs: {
       home: 'Beranda & Unggulan',
       contact: 'Kontak & Email',
+      founder: 'Prestasi Founder',
       media: 'Foto & Gambar',
       projects: 'Proyek',
       products: 'Produk Digital',
@@ -514,6 +520,22 @@ export const idLocale = {
       previewSubtitle: 'Beginilah kanal kontak akan tampil kepada pengunjung:',
       resetDefaultButton: 'Kembalikan Default',
       saveButton: 'Simpan Kontak & Email',
+    },
+    founderTab: {
+      title: 'Prestasi Founder DILUX GROUP',
+      subtitle:
+        'Kelola daftar prestasi, penghargaan, sertifikasi, atau pencapaian resmi yang tampil tepat di bawah profil Pendiri DILUX GROUP pada halaman Tentang Kami.',
+      addButton: 'Tambah Prestasi',
+      empty: 'Belum ada data prestasi founder tersimpan di Firestore. Klik "Tambah Prestasi" untuk menambahkan pencapaian pertama.',
+      titleIdLabel: 'Judul Prestasi (Indonesia)',
+      titleEnLabel: 'Judul Prestasi (English — opsional, otomatis mengikuti ID jika kosong)',
+      organizerIdLabel: 'Penyelenggara / Tingkat (ID)',
+      organizerEnLabel: 'Penyelenggara / Tingkat (EN — opsional)',
+      categoryIdLabel: 'Kategori / Bidang (ID, mis. Kompetisi TI, Sertifikasi)',
+      categoryEnLabel: 'Kategori / Bidang (EN — opsional)',
+      yearLabel: 'Tahun',
+      descriptionIdLabel: 'Deskripsi Singkat Pencapaian (ID)',
+      descriptionEnLabel: 'Deskripsi Singkat Pencapaian (EN — opsional)',
     },
   },
 } as const;

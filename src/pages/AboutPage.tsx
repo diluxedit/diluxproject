@@ -1,4 +1,4 @@
-import {ArrowRight} from 'lucide-react';
+import {ArrowRight, Award} from 'lucide-react';
 import {Button} from '../components/Button';
 import {PageHead} from '../components/PageHead';
 import {RevealSection} from '../components/RevealSection';
@@ -8,8 +8,8 @@ import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
 
 export function AboutPage() {
-  const {t} = useLanguage();
-  const {homeSettings} = useFirebase();
+  const {t, localize} = useLanguage();
+  const {homeSettings, founderAchievements} = useFirebase();
 
   return (
     <>
@@ -68,6 +68,54 @@ export function AboutPage() {
               <p className="mt-3 text-base text-[#64748B] leading-relaxed">
                 {t.about.founderSummary}
               </p>
+
+              {/* Prestasi Founder Subsection */}
+              <div className="mt-6 pt-6 border-t border-slate-200/70 space-y-4">
+                <div>
+                  <div className="inline-flex items-center gap-2 text-[#2563EB]">
+                    <Award className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <h3 className="font-display text-lg font-bold text-[#0F172A]">
+                      {t.about.founderAchievementsTitle}
+                    </h3>
+                  </div>
+                  <p className="mt-1 text-sm text-[#64748B] leading-relaxed">
+                    {t.about.founderAchievementsSubtitle}
+                  </p>
+                </div>
+
+                {founderAchievements.length === 0 ? (
+                  <div className="liquid-glass-light rounded-2xl px-5 py-4 text-sm text-[#64748B] leading-relaxed">
+                    {t.about.founderAchievementsEmpty}
+                  </div>
+                ) : (
+                  <ul className="grid grid-cols-1 gap-3.5">
+                    {founderAchievements.map((item) => (
+                      <li
+                        key={item.id}
+                        className="liquid-glass-light liquid-glass-light-interactive rounded-2xl p-5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <span className="text-xs font-semibold tracking-wide text-[#2563EB]">
+                            {localize(item.category)}
+                          </span>
+                          <span className="font-mono-tabular text-xs font-semibold text-[#142B4D] bg-white/75 border border-slate-200/80 rounded-lg px-2.5 py-0.5">
+                            {item.year}
+                          </span>
+                        </div>
+                        <h4 className="font-display text-base font-bold text-[#0F172A]">
+                          {localize(item.title)}
+                        </h4>
+                        <p className="mt-0.5 text-xs font-semibold text-[#475569]">
+                          {localize(item.organizer)}
+                        </p>
+                        <p className="mt-2 text-sm text-[#64748B] leading-relaxed">
+                          {localize(item.description)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </RevealSection>
           </div>
 

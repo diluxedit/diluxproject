@@ -395,6 +395,41 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "FounderAchievement": {
+      "title": "FounderAchievement",
+      "description": "Founder achievement or milestone entry displayed under Founder on the About Us page.",
+      "type": "object",
+      "properties": {
+        "titleId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "organizerEn": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "categoryId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "categoryEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "year": { "type": "string", "minLength": 4, "maxLength": 16 },
+        "descriptionId": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "descriptionEn": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "sortOrder": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "titleId",
+        "titleEn",
+        "organizerId",
+        "organizerEn",
+        "categoryId",
+        "categoryEn",
+        "year",
+        "descriptionId",
+        "descriptionEn",
+        "sortOrder",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -409,6 +444,10 @@
     "/siteContactSettings/{settingId}": {
       "schema": { "$ref": "#/entities/SiteContactSettings" },
       "description": "Publicly readable official contact & email settings, editable only by admins."
+    },
+    "/founderAchievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/FounderAchievement" },
+      "description": "Publicly readable founder achievements displayed under Pendiri DILUX GROUP, editable only by admins."
     },
     "/divisions/{divisionId}": {
       "schema": { "$ref": "#/entities/Division" },

@@ -34,6 +34,7 @@ import type {
   ContactMessageStatus,
   Division,
   DivisionId,
+  FounderAchievementItem,
   Language,
   ProductItem,
   ProjectItem,
@@ -53,6 +54,7 @@ import {
   serializeArticlePayload,
   serializeContactMessagePayload,
   serializeDivisionPayload,
+  serializeFounderAchievementPayload,
   serializeProductPayload,
   serializeProjectPayload,
   serializeServicePayload,
@@ -115,6 +117,7 @@ interface FirebaseContextValue {
   products: ProductItem[];
   projects: ProjectItem[];
   articles: ArticleItem[];
+  founderAchievements: FounderAchievementItem[];
   admins: AdminRecord[];
   contactMessages: ContactMessageItem[];
   firestoreSyncedCounts: {
@@ -125,6 +128,7 @@ interface FirebaseContextValue {
     products: number;
     projects: number;
     articles: number;
+    founderAchievements: number;
   };
   seedInitialDataToFirestore: () => Promise<void>;
   saveHomeSettings: (settings: SiteHomeSettings) => Promise<void>;
@@ -138,6 +142,8 @@ interface FirebaseContextValue {
   deleteProject: (id: string) => Promise<void>;
   saveArticle: (article: ArticleItem, isNew?: boolean) => Promise<void>;
   deleteArticle: (id: string) => Promise<void>;
+  saveFounderAchievement: (item: FounderAchievementItem, isNew?: boolean) => Promise<void>;
+  deleteFounderAchievement: (id: string) => Promise<void>;
   addAdminUser: (uid: string, email: string, label: string) => Promise<void>;
   removeAdminUser: (uid: string) => Promise<void>;
   submitContactMessage: (
@@ -195,6 +201,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
   const [dbProducts, setDbProducts] = useState<ProductItem[]>([]);
   const [dbProjects, setDbProjects] = useState<ProjectItem[]>([]);
   const [dbArticles, setDbArticles] = useState<ArticleItem[]>([]);
+  const [dbFounderAchievements, setDbFounderAchievements] = useState<FounderAchievementItem[]>([]);
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageItem[]>([]);
 
@@ -454,6 +461,33 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'articles')
     );
 
+    const unsubFounderAchievements = onSnapshot(
+      collection(db, 'founderAchievements'),
+      (snap) => {
+        const list: FounderAchievementItem[] = snap.docs.map((item) => {
+          const d = item.data();
+          return {
+            id: item.id,
+            title: {id: String(d.titleId || ''), en: String(d.titleEn || '')},
+            organizer: {id: String(d.organizerId || ''), en: String(d.organizerEn || '')},
+            category: {id: String(d.categoryId || ''), en: String(d.categoryEn || '')},
+            year: String(d.year || '2026'),
+            description: {id: String(d.descriptionId || ''), en: String(d.descriptionEn || '')},
+            sortOrder: d.sortOrder ?? 0,
+          };
+        });
+        list.sort((a, b) => {
+          const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+          if (orderDiff !== 0) {
+            return orderDiff;
+          }
+          return b.year.localeCompare(a.year);
+        });
+        setDbFounderAchievements(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'founderAchievements')
+    );
+
     return () => {
       unsubHome();
       unsubContactSettings();
@@ -462,6 +496,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       unsubProducts();
       unsubProjects();
       unsubArticles();
+      unsubFounderAchievements();
     };
   }, [authReady]);
 
@@ -786,6 +821,34 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
     }
   };
 
+  const saveFounderAchievement = async (item: FounderAchievementItem, isNew = false) => {
+    const uid = requireAdminUid();
+    const id = sanitizeSlug(
+      item.id || item.title.id || item.title.en,
+      `prestasi-${Date.now()}`
+    );
+    const docRef = doc(db, 'founderAchievements', id);
+    try {
+      const existingSnap = isNew ? null : await getDoc(docRef);
+      const timestamps =
+        existingSnap && existingSnap.exists()
+          ? {createdAt: existingSnap.data().createdAt, updatedAt: serverTimestamp()}
+          : {createdAt: serverTimestamp(), updatedAt: serverTimestamp()};
+      await setDoc(docRef, serializeFounderAchievementPayload(item, uid, timestamps));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `founderAchievements/${id}`);
+    }
+  };
+
+  const deleteFounderAchievement = async (id: string) => {
+    requireAdminUid();
+    try {
+      await deleteDoc(doc(db, 'founderAchievements', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `founderAchievements/${id}`);
+    }
+  };
+
   const addAdminUser = async (targetUid: string, email: string, label: string) => {
     const uid = requireAdminUid();
     const cleanUid = targetUid.trim();
@@ -893,6 +956,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       products: effectiveProducts,
       projects: effectiveProjects,
       articles: effectiveArticles,
+      founderAchievements: dbFounderAchievements,
       admins,
       contactMessages,
       firestoreSyncedCounts: {
@@ -903,6 +967,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
         products: dbProducts.length,
         projects: dbProjects.length,
         articles: dbArticles.length,
+        founderAchievements: dbFounderAchievements.length,
       },
       seedInitialDataToFirestore,
       saveHomeSettings,
@@ -916,6 +981,8 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       deleteProject,
       saveArticle,
       deleteArticle,
+      saveFounderAchievement,
+      deleteFounderAchievement,
       addAdminUser,
       removeAdminUser,
       submitContactMessage,
@@ -935,6 +1002,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       effectiveProducts,
       effectiveProjects,
       effectiveArticles,
+      dbFounderAchievements,
       admins,
       contactMessages,
       dbDivisions.length,

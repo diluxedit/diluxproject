@@ -100,6 +100,11 @@ export const enLocale = {
     founderAffiliation: 'Student at SMKN 2 Banjar',
     founderSummary:
       'DILUX GROUP was founded by Tomi Setia Ramdani, a student at SMKN 2 Banjar, driven by a commitment to building structured, purposeful digital technology solutions, software systems, and creative innovation.',
+    founderAchievementsTitle: 'Founder Achievements',
+    founderAchievementsSubtitle:
+      'Verified milestones, awards, and notable recognitions of the DILUX GROUP founder.',
+    founderAchievementsEmpty:
+      'No founder achievements published yet. Administrators can add and manage entries via the Admin Portal.',
     visionTitle: 'Vision',
     visionStatement:
       'To become an innovative and adaptive digital technology group delivering meaningful technological solutions.',
@@ -346,6 +351,7 @@ export const enLocale = {
     tabs: {
       home: 'Home & Featured',
       contact: 'Contact & Email',
+      founder: 'Founder Achievements',
       media: 'Site Images',
       projects: 'Projects',
       products: 'Digital Products',
@@ -513,6 +519,22 @@ export const enLocale = {
       previewSubtitle: 'Visitors will see and open these links:',
       resetDefaultButton: 'Reset Default',
       saveButton: 'Save Contact & Email',
+    },
+    founderTab: {
+      title: 'DILUX GROUP Founder Achievements',
+      subtitle:
+        'Manage achievements, awards, certifications, or milestones displayed directly under the Founder section on the About Us page.',
+      addButton: 'Add Achievement',
+      empty: 'No founder achievements stored in Firestore yet. Click "Add Achievement" to add the first milestone.',
+      titleIdLabel: 'Achievement Title (Indonesian)',
+      titleEnLabel: 'Achievement Title (English — optional, mirrors ID if blank)',
+      organizerIdLabel: 'Organizer / Level (ID)',
+      organizerEnLabel: 'Organizer / Level (EN — optional)',
+      categoryIdLabel: 'Category (ID, e.g. Tech Competition, Certification)',
+      categoryEnLabel: 'Category (EN — optional)',
+      yearLabel: 'Year',
+      descriptionIdLabel: 'Brief Achievement Description (ID)',
+      descriptionEnLabel: 'Brief Achievement Description (EN — optional)',
     },
   },
 } as const;

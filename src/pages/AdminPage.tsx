@@ -1,4 +1,5 @@
 import {
+  Award,
   Check,
   Copy,
   Database,
@@ -39,6 +40,7 @@ import type {
   ContactMessageStatus,
   Division,
   DivisionIconName,
+  FounderAchievementItem,
   ProductCategory,
   ProductItem,
   ProjectCategory,
@@ -48,6 +50,7 @@ import type {
 } from '../types';
 import {
   DEFAULT_SITE_CONTACT_SETTINGS,
+  type FounderAchievementValidationErrors,
   type SiteContactSettings,
   type SiteContactValidationErrors,
   type SiteHomeSettings,
@@ -55,6 +58,7 @@ import {
   normalizeTikTokUrl,
   normalizeWhatsAppUrl,
   sanitizeSlug,
+  validateFounderAchievement,
   validateSiteContactSettings,
 } from '../utils/cmsPayloads';
 import {
@@ -66,6 +70,7 @@ import {
 type AdminTab =
   | 'home'
   | 'contact'
+  | 'founder'
   | 'media'
   | 'projects'
   | 'products'
@@ -205,6 +210,19 @@ function createEmptyService(): ServiceItem {
   };
 }
 
+function createEmptyAchievement(nextOrder = 0): FounderAchievementItem {
+  const ts = Date.now().toString().slice(-4);
+  return {
+    id: `prestasi-${ts}`,
+    title: {id: '', en: ''},
+    organizer: {id: '', en: ''},
+    category: {id: 'Kompetisi & Penghargaan', en: 'Competition & Award'},
+    year: String(new Date().getFullYear()),
+    description: {id: '', en: ''},
+    sortOrder: nextOrder,
+  };
+}
+
 const inputClass =
   'w-full px-3.5 py-2.5 text-sm text-[#0F172A] bg-white/85 backdrop-blur-sm border border-slate-200/90 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]';
 const labelClass = 'block text-xs font-semibold text-[#0F172A] mb-1.5';
@@ -228,6 +246,7 @@ export function AdminPage() {
     products,
     projects,
     articles,
+    founderAchievements,
     admins,
     contactMessages,
     firestoreSyncedCounts,
@@ -243,6 +262,8 @@ export function AdminPage() {
     deleteProject,
     saveArticle,
     deleteArticle,
+    saveFounderAchievement,
+    deleteFounderAchievement,
     addAdminUser,
     removeAdminUser,
     updateContactMessageStatus,
@@ -304,6 +325,12 @@ export function AdminPage() {
   const [isNewService, setIsNewService] = useState(false);
   const [serviceScopeIdText, setServiceScopeIdText] = useState('');
   const [serviceScopeEnText, setServiceScopeEnText] = useState('');
+
+  // Founder achievement editor state
+  const [editingAchievement, setEditingAchievement] = useState<FounderAchievementItem | null>(null);
+  const [isNewAchievement, setIsNewAchievement] = useState(false);
+  const [achievementErrors, setAchievementErrors] =
+    useState<FounderAchievementValidationErrors>({});
 
   // Admin management state
   const [newAdminUid, setNewAdminUid] = useState('');
@@ -478,6 +505,57 @@ export function AdminPage() {
         tiktokHandle: contactDraft.tiktokHandle.trim(),
         tiktokUrl: contactDraft.tiktokUrl.trim(),
       });
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const startEditAchievement = (item: FounderAchievementItem, asNew = false) => {
+    setEditingAchievement({
+      id: item.id,
+      title: {...item.title},
+      organizer: {...item.organizer},
+      category: {...item.category},
+      year: item.year,
+      description: {...item.description},
+      sortOrder: item.sortOrder ?? 0,
+    });
+    setIsNewAchievement(asNew);
+    setAchievementErrors({});
+    setStatusMessage(null);
+  };
+
+  const handleSaveAchievement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingAchievement) {
+      return;
+    }
+    const validation = validateFounderAchievement(editingAchievement, language);
+    if (!validation.isValid) {
+      setAchievementErrors(validation.errors);
+      return;
+    }
+    setAchievementErrors({});
+    setBusyAction(true);
+    setStatusMessage(null);
+    try {
+      const cleanId = sanitizeSlug(
+        isNewAchievement
+          ? editingAchievement.title.id || editingAchievement.title.en || editingAchievement.id
+          : editingAchievement.id,
+        `prestasi-${Date.now()}`
+      );
+      await saveFounderAchievement(
+        {
+          ...editingAchievement,
+          id: isNewAchievement ? cleanId : editingAchievement.id,
+        },
+        isNewAchievement
+      );
+      setEditingAchievement(null);
       notify('success', t.admin.saveSuccess);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : t.admin.actionError);
@@ -1008,7 +1086,8 @@ export function AdminPage() {
                   </p>
                   <p className="text-xs text-[#64748B] font-mono-tabular">
                     Home: {firestoreSyncedCounts.siteSettings} · Kontak:{' '}
-                    {firestoreSyncedCounts.siteContactSettings} · Divisi:{' '}
+                    {firestoreSyncedCounts.siteContactSettings} · Prestasi:{' '}
+                    {firestoreSyncedCounts.founderAchievements} · Divisi:{' '}
                     {firestoreSyncedCounts.divisions} · Layanan: {firestoreSyncedCounts.services} ·
                     Produk: {firestoreSyncedCounts.products} · Proyek:{' '}
                     {firestoreSyncedCounts.projects} · Wawasan: {firestoreSyncedCounts.articles} ·
@@ -1059,6 +1138,7 @@ export function AdminPage() {
                     [
                       {id: 'home', label: t.admin.tabs.home, icon: LayoutDashboard},
                       {id: 'contact', label: t.admin.tabs.contact, icon: Phone},
+                      {id: 'founder', label: t.admin.tabs.founder, icon: Award},
                       {id: 'media', label: t.admin.tabs.media, icon: ImageIcon},
                       {id: 'projects', label: t.admin.tabs.projects, icon: FolderKanban},
                       {id: 'products', label: t.admin.tabs.products, icon: Package},
@@ -1761,6 +1841,392 @@ export function AdminPage() {
                       </a>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* TAB 1C: FOUNDER ACHIEVEMENTS */}
+              {activeTab === 'founder' && (
+                <div className="space-y-6">
+                  {editingAchievement ? (
+                    <form
+                      onSubmit={(e) => void handleSaveAchievement(e)}
+                      noValidate
+                      className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-6"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/70 pb-4">
+                        <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                          {isNewAchievement ? t.admin.founderTab.addButton : t.admin.editButton}:{' '}
+                          {localize(editingAchievement.title) || editingAchievement.id}
+                        </h2>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAchievement(null);
+                              setAchievementErrors({});
+                            }}
+                            className="px-4 py-2 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg hover:text-[#0F172A] cursor-pointer"
+                          >
+                            {t.admin.cancelButton}
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={busyAction}
+                            className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{busyAction ? t.admin.savingButton : t.admin.saveButton}</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <div>
+                          <label htmlFor="admin-founder-title-id" className={labelClass}>
+                            {t.admin.founderTab.titleIdLabel}
+                          </label>
+                          <input
+                            id="admin-founder-title-id"
+                            type="text"
+                            maxLength={200}
+                            value={editingAchievement.title.id}
+                            onChange={(e) => {
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                title: {...editingAchievement.title, id: e.target.value},
+                              });
+                              if (achievementErrors.title) {
+                                setAchievementErrors((prev) => ({...prev, title: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {achievementErrors.title && (
+                            <p className="mt-1 text-xs text-red-600">{achievementErrors.title}</p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-founder-title-en" className={labelClass}>
+                            {t.admin.founderTab.titleEnLabel}
+                          </label>
+                          <input
+                            id="admin-founder-title-en"
+                            type="text"
+                            maxLength={200}
+                            value={editingAchievement.title.en}
+                            onChange={(e) =>
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                title: {...editingAchievement.title, en: e.target.value},
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="admin-founder-org-id" className={labelClass}>
+                            {t.admin.founderTab.organizerIdLabel}
+                          </label>
+                          <input
+                            id="admin-founder-org-id"
+                            type="text"
+                            maxLength={160}
+                            value={editingAchievement.organizer.id}
+                            onChange={(e) => {
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                organizer: {...editingAchievement.organizer, id: e.target.value},
+                              });
+                              if (achievementErrors.organizer) {
+                                setAchievementErrors((prev) => ({...prev, organizer: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {achievementErrors.organizer && (
+                            <p className="mt-1 text-xs text-red-600">
+                              {achievementErrors.organizer}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-founder-org-en" className={labelClass}>
+                            {t.admin.founderTab.organizerEnLabel}
+                          </label>
+                          <input
+                            id="admin-founder-org-en"
+                            type="text"
+                            maxLength={160}
+                            value={editingAchievement.organizer.en}
+                            onChange={(e) =>
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                organizer: {...editingAchievement.organizer, en: e.target.value},
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="admin-founder-cat-id" className={labelClass}>
+                            {t.admin.founderTab.categoryIdLabel}
+                          </label>
+                          <input
+                            id="admin-founder-cat-id"
+                            type="text"
+                            maxLength={80}
+                            value={editingAchievement.category.id}
+                            onChange={(e) => {
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                category: {...editingAchievement.category, id: e.target.value},
+                              });
+                              if (achievementErrors.category) {
+                                setAchievementErrors((prev) => ({...prev, category: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {achievementErrors.category && (
+                            <p className="mt-1 text-xs text-red-600">
+                              {achievementErrors.category}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-founder-cat-en" className={labelClass}>
+                            {t.admin.founderTab.categoryEnLabel}
+                          </label>
+                          <input
+                            id="admin-founder-cat-en"
+                            type="text"
+                            maxLength={80}
+                            value={editingAchievement.category.en}
+                            onChange={(e) =>
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                category: {...editingAchievement.category, en: e.target.value},
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="admin-founder-year" className={labelClass}>
+                            {t.admin.founderTab.yearLabel}
+                          </label>
+                          <input
+                            id="admin-founder-year"
+                            type="text"
+                            maxLength={16}
+                            value={editingAchievement.year}
+                            onChange={(e) => {
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                year: e.target.value,
+                              });
+                              if (achievementErrors.year) {
+                                setAchievementErrors((prev) => ({...prev, year: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {achievementErrors.year && (
+                            <p className="mt-1 text-xs text-red-600">{achievementErrors.year}</p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-founder-sort" className={labelClass}>
+                            {t.admin.fields.sortOrder}
+                          </label>
+                          <input
+                            id="admin-founder-sort"
+                            type="number"
+                            min={0}
+                            max={1000}
+                            value={editingAchievement.sortOrder ?? 0}
+                            onChange={(e) =>
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                sortOrder: Number(e.target.value) || 0,
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="admin-founder-desc-id" className={labelClass}>
+                            {t.admin.founderTab.descriptionIdLabel}
+                          </label>
+                          <textarea
+                            id="admin-founder-desc-id"
+                            rows={3}
+                            maxLength={600}
+                            value={editingAchievement.description.id}
+                            onChange={(e) => {
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                description: {
+                                  ...editingAchievement.description,
+                                  id: e.target.value,
+                                },
+                              });
+                              if (achievementErrors.description) {
+                                setAchievementErrors((prev) => ({
+                                  ...prev,
+                                  description: undefined,
+                                }));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {achievementErrors.description && (
+                            <p className="mt-1 text-xs text-red-600">
+                              {achievementErrors.description}
+                            </p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-founder-desc-en" className={labelClass}>
+                            {t.admin.founderTab.descriptionEnLabel}
+                          </label>
+                          <textarea
+                            id="admin-founder-desc-en"
+                            rows={3}
+                            maxLength={600}
+                            value={editingAchievement.description.en}
+                            onChange={(e) =>
+                              setEditingAchievement({
+                                ...editingAchievement,
+                                description: {
+                                  ...editingAchievement.description,
+                                  en: e.target.value,
+                                },
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/70 pb-4">
+                        <div>
+                          <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                            {t.admin.founderTab.title} ({founderAchievements.length})
+                          </h2>
+                          <p className="mt-1 text-xs sm:text-sm text-[#64748B] max-w-2xl">
+                            {t.admin.founderTab.subtitle}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startEditAchievement(
+                              createEmptyAchievement(founderAchievements.length),
+                              true
+                            )
+                          }
+                          className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl cursor-pointer shadow-sm shrink-0"
+                        >
+                          <Plus className="w-4 h-4" aria-hidden="true" />
+                          <span>{t.admin.founderTab.addButton}</span>
+                        </button>
+                      </div>
+
+                      {founderAchievements.length === 0 ? (
+                        <div className="rounded-xl bg-white/65 border border-slate-200/80 p-6 text-sm text-[#64748B] leading-relaxed">
+                          {t.admin.founderTab.empty}
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-200/70">
+                          {founderAchievements.map((item) => {
+                            const delKey = `founder-${item.id}`;
+                            return (
+                              <div
+                                key={item.id}
+                                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-1">
+                                    <span className="font-semibold text-[#2563EB]">
+                                      {localize(item.category)}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="font-mono-tabular font-semibold text-[#0F172A]">
+                                      {item.year}
+                                    </span>
+                                    <span>·</span>
+                                    <span>{localize(item.organizer)}</span>
+                                  </div>
+                                  <p className="font-display text-base font-bold text-[#0F172A] truncate">
+                                    {localize(item.title)}
+                                  </p>
+                                  <p className="text-xs text-[#64748B] line-clamp-1">
+                                    {localize(item.description)}
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditAchievement(item, false)}
+                                    className="px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] hover:bg-slate-200 rounded-lg cursor-pointer"
+                                  >
+                                    {t.admin.editButton}
+                                  </button>
+                                  {confirmDeleteKey === delKey ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmDeleteKey(null);
+                                          void deleteFounderAchievement(item.id)
+                                            .then(() => notify('success', t.admin.deleteSuccess))
+                                            .catch((err) =>
+                                              notify(
+                                                'error',
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : t.admin.actionError
+                                              )
+                                            );
+                                        }}
+                                        className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.confirmDeleteButton}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="px-3 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.cancelButton}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(delKey)}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span>{t.admin.deleteButton}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

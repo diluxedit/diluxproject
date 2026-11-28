@@ -9,6 +9,7 @@ import {
   serializeProjectPayload,
   serializeProductPayload,
   serializeArticlePayload,
+  serializeFounderAchievementPayload,
   generateContactMessageId,
   serializeContactMessagePayload,
 } from './src/utils/cmsPayloads';
@@ -205,3 +206,46 @@ test('serializeSiteContactPayload guarantees firestore.rules schema keys, length
     'whatsappUrl',
   ]);
 });
+
+test('serializeFounderAchievementPayload enforces firestore.rules schema keys, lengths, and sortOrder', () => {
+  const payload = serializeFounderAchievementPayload(
+    {
+      id: 'juara-it',
+      title: {id: 'T'.repeat(250), en: 'E'.repeat(250)},
+      organizer: {id: 'O'.repeat(200), en: 'P'.repeat(200)},
+      category: {id: 'C'.repeat(100), en: 'D'.repeat(100)},
+      year: '2026',
+      description: {id: 'X'.repeat(700), en: 'Y'.repeat(700)},
+      sortOrder: 5000,
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+
+  assert.equal(payload.titleId.length, 200);
+  assert.equal(payload.titleEn.length, 200);
+  assert.equal(payload.organizerId.length, 160);
+  assert.equal(payload.organizerEn.length, 160);
+  assert.equal(payload.categoryId.length, 80);
+  assert.equal(payload.categoryEn.length, 80);
+  assert.equal(payload.descriptionId.length, 600);
+  assert.equal(payload.descriptionEn.length, 600);
+  assert.equal(payload.sortOrder, 1000);
+  assert.equal(payload.updatedBy, 'admin-uid-1');
+  assert.deepEqual(Object.keys(payload).sort(), [
+    'categoryEn',
+    'categoryId',
+    'createdAt',
+    'descriptionEn',
+    'descriptionId',
+    'organizerEn',
+    'organizerId',
+    'sortOrder',
+    'titleEn',
+    'titleId',
+    'updatedAt',
+    'updatedBy',
+    'year',
+  ]);
+});
+

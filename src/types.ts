@@ -163,3 +163,13 @@ export interface ContactMessageItem {
   createdAtMillis: number;
   updatedAtMillis: number;
 }
+
+export interface FounderAchievementItem {
+  id: string;
+  title: LocalizedText;
+  organizer: LocalizedText;
+  category: LocalizedText;
+  year: string;
+  description: LocalizedText;
+  sortOrder?: number;
+}

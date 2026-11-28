@@ -19,8 +19,10 @@ import {
   buildMailtoUrl,
   normalizeTikTokUrl,
   normalizeWhatsAppUrl,
+  serializeFounderAchievementPayload,
   serializeSiteContactPayload,
   serializeSiteHomePayload,
+  validateFounderAchievement,
   validateSiteContactSettings,
 } from './cmsPayloads';
 import {
@@ -275,3 +277,58 @@ test('validateSiteContactSettings and normalizers reject invalid inputs and form
   assert.equal(validPayload.whatsappUrl, 'https://wa.me/6281234567890');
   assert.equal(validPayload.updatedBy, 'admin-uid-1');
 });
+
+test('validateFounderAchievement catches invalid fields and accepts Indonesian-only entries with English fallback', () => {
+  const invalid = validateFounderAchievement(
+    {
+      id: 'prestasi-1',
+      title: {id: 'A', en: ''},
+      organizer: {id: '', en: ''},
+      category: {id: '', en: ''},
+      year: '26',
+      description: {id: 'ok', en: ''},
+      sortOrder: 0,
+    },
+    'id'
+  );
+  assert.equal(invalid.isValid, false);
+  assert.ok(invalid.errors.title);
+  assert.ok(invalid.errors.organizer);
+  assert.ok(invalid.errors.category);
+  assert.ok(invalid.errors.year);
+  assert.ok(invalid.errors.description);
+
+  const valid = validateFounderAchievement(
+    {
+      id: 'lks-jabar',
+      title: {id: 'Finalis LKS Teknologi Web', en: ''},
+      organizer: {id: 'Dinas Pendidikan Provinsi', en: ''},
+      category: {id: 'Kompetisi TI', en: ''},
+      year: '2026',
+      description: {id: 'Merancang platform web modern dalam kompetisi tingkat provinsi.', en: ''},
+      sortOrder: 1,
+    },
+    'id'
+  );
+  assert.equal(valid.isValid, true);
+  assert.deepEqual(valid.errors, {});
+
+  const serialized = serializeFounderAchievementPayload(
+    {
+      id: 'lks-jabar',
+      title: {id: 'Finalis LKS Teknologi Web', en: ''},
+      organizer: {id: 'Dinas Pendidikan Provinsi', en: ''},
+      category: {id: 'Kompetisi TI', en: ''},
+      year: '2026',
+      description: {id: 'Merancang platform web modern dalam kompetisi tingkat provinsi.', en: ''},
+      sortOrder: 1,
+    },
+    'admin-uid-1',
+    {createdAt: 'CREATED', updatedAt: 'UPDATED'}
+  );
+  assert.equal(serialized.titleId, 'Finalis LKS Teknologi Web');
+  assert.equal(serialized.titleEn, 'Finalis LKS Teknologi Web');
+  assert.equal(serialized.organizerEn, 'Dinas Pendidikan Provinsi');
+  assert.equal(serialized.categoryEn, 'Kompetisi TI');
+});
+
