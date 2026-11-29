@@ -177,6 +177,24 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidArticleCategory(data) {
+      return data.keys().hasAll([
+          'key', 'labelId', 'labelEn', 'sortOrder',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'key', 'labelId', 'labelEn', 'sortOrder',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isStr(data.key, 1, 80) &&
+        isStr(data.labelId, 1, 80) &&
+        isStr(data.labelEn, 1, 80) &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidDivision(data) {
       return data.keys().hasAll([
           'slug', 'name', 'shortLabelId', 'shortLabelEn', 'icon',
@@ -348,7 +366,8 @@ service cloud.firestore {
         isStr(data.titleEn, 1, 240) &&
         isStr(data.excerptId, 1, 600) &&
         isStr(data.excerptEn, 1, 600) &&
-        data.category in ['Technology', 'Networking', 'Software', 'Hardware', 'Digital Innovation', 'Tutorials'] &&
+        isStr(data.category, 1, 80) &&
+        data.category != 'All' &&
         isStr(data.categoryLabelId, 1, 80) &&
         isStr(data.categoryLabelEn, 1, 80) &&
         isStr(data.publishedAt, 4, 32) &&
@@ -586,6 +605,22 @@ service cloud.firestore {
           'sortOrder', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isValidId(achievementId) && isAdmin();
+    }
+
+    // 11. Insights Categories (Publicly readable filter categories; Admin CRUD only)
+    match /articleCategories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create: if isValidId(categoryId) && isAdmin() &&
+        isValidArticleCategory(incoming()) &&
+        hasValidCreateTimestamps(incoming());
+      allow update: if isValidId(categoryId) && isAdmin() &&
+        isValidArticleCategory(incoming()) &&
+        hasValidUpdateTimestamps(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'key', 'labelId', 'labelEn', 'sortOrder', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(categoryId) && isAdmin() && categoryId != 'all';
     }
   }
 }

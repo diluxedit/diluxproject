@@ -237,6 +237,7 @@ export const enLocale = {
     backToInsights: 'Back to Insights',
     relatedArticles: 'Related Articles',
     writtenBy: 'Written by',
+    emptyFilter: 'No articles found in this category yet.',
   },
   contact: {
     pageTitle: 'Contact — DILUX GROUP',
@@ -535,6 +536,20 @@ export const enLocale = {
       yearLabel: 'Year',
       descriptionIdLabel: 'Brief Achievement Description (ID)',
       descriptionEnLabel: 'Brief Achievement Description (EN — optional)',
+    },
+    insightsCategories: {
+      title: 'Insights Categories',
+      subtitle:
+        'Manage the filter categories on the Insights page. You can add new categories, rename existing ones (including the "All" filter tab), adjust display order, or delete categories.',
+      addButton: 'Add Category',
+      allBadge: 'Primary Filter (Required)',
+      labelIdLabel: 'Category Name (Indonesian)',
+      labelEnLabel: 'Category Name (English — optional, mirrors ID if blank)',
+      sortOrderLabel: 'Display Order',
+      resetDefaultButton: 'Restore Defaults',
+      syncNote:
+        'Renaming a category automatically updates the filter chips on the Insights page and category badges on matching articles.',
+      emptyCategoryWarning: 'Add at least one topic category before creating a new article.',
     },
   },
 } as const;

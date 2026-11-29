@@ -237,6 +237,7 @@ export const idLocale = {
     backToInsights: 'Kembali ke Daftar Wawasan',
     relatedArticles: 'Artikel Terkait',
     writtenBy: 'Ditulis oleh',
+    emptyFilter: 'Belum ada artikel pada kategori ini.',
   },
   contact: {
     pageTitle: 'Kontak — DILUX GROUP',
@@ -536,6 +537,20 @@ export const idLocale = {
       yearLabel: 'Tahun',
       descriptionIdLabel: 'Deskripsi Singkat Pencapaian (ID)',
       descriptionEnLabel: 'Deskripsi Singkat Pencapaian (EN — opsional)',
+    },
+    insightsCategories: {
+      title: 'Kategori Wawasan',
+      subtitle:
+        'Atur daftar kategori filter di halaman Wawasan. Anda dapat menambah kategori baru, mengganti nama kategori yang ada (termasuk tab "Semua"), mengatur urutan, atau menghapusnya.',
+      addButton: 'Tambah Kategori',
+      allBadge: 'Filter Utama (Wajib)',
+      labelIdLabel: 'Nama Kategori (Indonesia)',
+      labelEnLabel: 'Nama Kategori (English — opsional, mengikuti ID jika kosong)',
+      sortOrderLabel: 'Urutan Tampil',
+      resetDefaultButton: 'Kembalikan Default',
+      syncNote:
+        'Perubahan nama kategori otomatis memperbarui tombol filter di halaman Wawasan dan lencana kategori pada artikel terkait.',
+      emptyCategoryWarning: 'Tambahkan minimal satu kategori artikel sebelum menyimpan artikel baru.',
     },
   },
 } as const;

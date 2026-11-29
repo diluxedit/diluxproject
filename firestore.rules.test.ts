@@ -8,6 +8,7 @@ import {
   serializeSiteContactPayload,
   serializeProjectPayload,
   serializeProductPayload,
+  serializeArticleCategoryPayload,
   serializeArticlePayload,
   serializeFounderAchievementPayload,
   generateContactMessageId,
@@ -116,10 +117,12 @@ test('serializeProductPayload enforces capabilities bounds and valid keys', () =
   assert.equal(payload.featured, true);
 });
 
-test('serializeArticlePayload clamps readingMinutes and body size', () => {
+test('serializeArticlePayload clamps readingMinutes, body size, and supports custom categories while blocking All', () => {
   const payload = serializeArticlePayload(
     {
       ...ARTICLES[0],
+      category: 'cloud-devops',
+      categoryLabel: {id: 'Cloud & DevOps', en: 'Cloud & DevOps'},
       readingMinutes: 500,
       featured: false,
     },
@@ -127,9 +130,20 @@ test('serializeArticlePayload clamps readingMinutes and body size', () => {
     mockTimestamps
   );
 
+  assert.equal(payload.category, 'cloud-devops');
   assert.equal(payload.readingMinutes, 120);
   assert.equal(payload.featured, false);
   assert.ok(payload.sectionBodyId.length <= 6000);
+
+  const rejectedAllPayload = serializeArticlePayload(
+    {
+      ...ARTICLES[0],
+      category: 'All',
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+  assert.equal(rejectedAllPayload.category, 'Technology');
 });
 
 test('sanitizeStringList trims empty entries', () => {
@@ -247,5 +261,48 @@ test('serializeFounderAchievementPayload enforces firestore.rules schema keys, l
     'updatedBy',
     'year',
   ]);
+});
+
+test('serializeArticleCategoryPayload enforces firestore.rules schema keys, lengths, and all-filter bounds', () => {
+  const allPayload = serializeArticleCategoryPayload(
+    {
+      id: 'all',
+      key: 'All',
+      label: {id: 'Semua Artikel', en: 'All Insights'},
+      sortOrder: 99,
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+
+  assert.equal(allPayload.key, 'All');
+  assert.equal(allPayload.labelId, 'Semua Artikel');
+  assert.equal(allPayload.labelEn, 'All Insights');
+  assert.equal(allPayload.sortOrder, 0);
+  assert.deepEqual(Object.keys(allPayload).sort(), [
+    'createdAt',
+    'key',
+    'labelEn',
+    'labelId',
+    'sortOrder',
+    'updatedAt',
+    'updatedBy',
+  ]);
+
+  const customPayload = serializeArticleCategoryPayload(
+    {
+      id: 'ai-engineering',
+      key: 'ai-engineering',
+      label: {id: 'K'.repeat(120), en: ''},
+      sortOrder: 5000,
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+
+  assert.equal(customPayload.labelId.length, 80);
+  assert.equal(customPayload.labelEn.length, 80);
+  assert.equal(customPayload.sortOrder, 1000);
+  assert.equal(customPayload.updatedBy, 'admin-uid-1');
 });
 

@@ -3,6 +3,7 @@ import {Link} from 'react-router-dom';
 import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
 import type {ArticleItem, Division, ProductItem, ProjectItem, ServiceItem} from '../types';
+import {resolveArticleCategoryLabel} from '../utils/cmsPayloads';
 import {DivisionIcon, ServiceIcon} from './Icons';
 import {SafeImage} from './SafeImage';
 
@@ -236,6 +237,8 @@ export function ProjectCard({project}: {project: ProjectItem}) {
 
 export function ArticleCard({article}: {article: ArticleItem}) {
   const {t, localize} = useLanguage();
+  const {articleCategories} = useFirebase();
+  const resolvedCategoryLabel = resolveArticleCategoryLabel(article, articleCategories);
 
   return (
     <article className="liquid-glass-light liquid-glass-light-interactive rounded-2xl overflow-hidden flex flex-col justify-between">
@@ -255,7 +258,7 @@ export function ArticleCard({article}: {article: ArticleItem}) {
                 <span aria-hidden="true">·</span>
               </>
             )}
-            <span>{localize(article.categoryLabel)}</span>
+            <span>{localize(resolvedCategoryLabel)}</span>
             <span aria-hidden="true">·</span>
             <span>{localize(article.publishedLabel)}</span>
             <span aria-hidden="true">·</span>

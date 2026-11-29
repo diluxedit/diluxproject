@@ -23,6 +23,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Star,
+  Tag,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -35,7 +36,7 @@ import {SafeImage} from '../components/SafeImage';
 import {BOOTSTRAPPED_ADMIN_EMAIL, useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
 import type {
-  ArticleCategory,
+  ArticleCategoryItem,
   ArticleItem,
   ContactMessageStatus,
   Division,
@@ -49,15 +50,19 @@ import type {
   ServiceItem,
 } from '../types';
 import {
+  type ArticleCategoryValidationErrors,
   DEFAULT_SITE_CONTACT_SETTINGS,
   type FounderAchievementValidationErrors,
   type SiteContactSettings,
   type SiteContactValidationErrors,
   type SiteHomeSettings,
   buildMailtoUrl,
+  getSelectableArticleCategories,
   normalizeTikTokUrl,
   normalizeWhatsAppUrl,
+  resolveArticleCategoryLabel,
   sanitizeSlug,
+  validateArticleCategory,
   validateFounderAchievement,
   validateSiteContactSettings,
 } from '../utils/cmsPayloads';
@@ -92,15 +97,6 @@ const PRODUCT_CATEGORY_MAP: Record<ProductCategory, {id: string; en: string}> = 
   'Web Applications': {id: 'Aplikasi Web', en: 'Web Applications'},
   'Digital Tools': {id: 'Perangkat Digital', en: 'Digital Tools'},
   'Technology Products': {id: 'Produk Teknologi', en: 'Technology Products'},
-};
-
-const ARTICLE_CATEGORY_MAP: Record<ArticleCategory, {id: string; en: string}> = {
-  Technology: {id: 'Teknologi', en: 'Technology'},
-  Networking: {id: 'Jaringan', en: 'Networking'},
-  Software: {id: 'Perangkat Lunak', en: 'Software'},
-  Hardware: {id: 'Perangkat Keras', en: 'Hardware'},
-  'Digital Innovation': {id: 'Inovasi Digital', en: 'Digital Innovation'},
-  Tutorials: {id: 'Tutorial', en: 'Tutorials'},
 };
 
 const SERVICE_ICONS: ServiceIconName[] = [
@@ -168,8 +164,14 @@ function createEmptyProduct(): ProductItem {
   };
 }
 
-function createEmptyArticle(): ArticleItem {
+function createEmptyArticle(selectableCategories: ArticleCategoryItem[] = []): ArticleItem {
   const ts = Date.now().toString().slice(-4);
+  const firstCategory = selectableCategories[0] ?? {
+    id: 'technology',
+    key: 'Technology',
+    label: {id: 'Teknologi', en: 'Technology'},
+    sortOrder: 1,
+  };
   return {
     id: `artikel-baru-${ts}`,
     slug: `artikel-baru-${ts}`,
@@ -178,8 +180,8 @@ function createEmptyArticle(): ArticleItem {
     sortOrder: 0,
     title: {id: '', en: ''},
     excerpt: {id: '', en: ''},
-    category: 'Technology',
-    categoryLabel: {id: 'Teknologi', en: 'Technology'},
+    category: firstCategory.key,
+    categoryLabel: {...firstCategory.label},
     publishedAt: new Date().toISOString().slice(0, 10),
     publishedLabel: {id: 'November 2026', en: 'November 2026'},
     readingMinutes: 4,
@@ -192,6 +194,16 @@ function createEmptyArticle(): ArticleItem {
         body: {id: '', en: ''},
       },
     ],
+  };
+}
+
+function createEmptyArticleCategory(nextOrder = 1): ArticleCategoryItem {
+  const ts = Date.now().toString().slice(-4);
+  return {
+    id: `kategori-${ts}`,
+    key: '',
+    label: {id: '', en: ''},
+    sortOrder: Math.max(1, nextOrder),
   };
 }
 
@@ -246,6 +258,7 @@ export function AdminPage() {
     products,
     projects,
     articles,
+    articleCategories,
     founderAchievements,
     admins,
     contactMessages,
@@ -262,6 +275,9 @@ export function AdminPage() {
     deleteProject,
     saveArticle,
     deleteArticle,
+    saveArticleCategory,
+    deleteArticleCategory,
+    resetArticleCategoriesToDefault,
     saveFounderAchievement,
     deleteFounderAchievement,
     addAdminUser,
@@ -269,6 +285,8 @@ export function AdminPage() {
     updateContactMessageStatus,
     deleteContactMessage,
   } = useFirebase();
+
+  const selectableArticleCategories = getSelectableArticleCategories(articleCategories);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('home');
   const [messageStatusFilter, setMessageStatusFilter] = useState<'all' | ContactMessageStatus>('all');
@@ -316,6 +334,14 @@ export function AdminPage() {
   const [articleBodyId, setArticleBodyId] = useState('');
   const [articleBodyEn, setArticleBodyEn] = useState('');
 
+  // Article category editor state
+  const [editingArticleCategory, setEditingArticleCategory] = useState<ArticleCategoryItem | null>(
+    null
+  );
+  const [isNewArticleCategory, setIsNewArticleCategory] = useState(false);
+  const [articleCategoryErrors, setArticleCategoryErrors] =
+    useState<ArticleCategoryValidationErrors>({});
+
   // Division & Service editor state
   const [editingDivision, setEditingDivision] = useState<Division | null>(null);
   const [divFocusIdText, setDivFocusIdText] = useState('');
@@ -356,7 +382,8 @@ export function AdminPage() {
     firestoreSyncedCounts.services === 0 ||
     firestoreSyncedCounts.products === 0 ||
     firestoreSyncedCounts.projects === 0 ||
-    firestoreSyncedCounts.articles === 0;
+    firestoreSyncedCounts.articles === 0 ||
+    firestoreSyncedCounts.articleCategories === 0;
 
   const isInIframe =
     typeof window !== 'undefined' &&
@@ -680,6 +707,78 @@ export function AdminPage() {
         isNewArticle
       );
       setEditingArticle(null);
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const startEditArticleCategory = (cat: ArticleCategoryItem, asNew = false) => {
+    setEditingArticleCategory({
+      id: cat.id,
+      key: cat.key,
+      label: {...cat.label},
+      sortOrder: cat.sortOrder ?? (cat.id === 'all' ? 0 : 1),
+    });
+    setIsNewArticleCategory(asNew);
+    setArticleCategoryErrors({});
+    setStatusMessage(null);
+  };
+
+  const handleSaveArticleCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingArticleCategory) {
+      return;
+    }
+    const validation = validateArticleCategory(editingArticleCategory, language);
+    if (!validation.isValid) {
+      setArticleCategoryErrors(validation.errors);
+      return;
+    }
+    setArticleCategoryErrors({});
+    setBusyAction(true);
+    setStatusMessage(null);
+    try {
+      const isAll = editingArticleCategory.id === 'all' || editingArticleCategory.key === 'All';
+      const cleanId = isAll
+        ? 'all'
+        : sanitizeSlug(
+            isNewArticleCategory
+              ? editingArticleCategory.label.id || editingArticleCategory.label.en
+              : editingArticleCategory.id,
+            `kategori-${Date.now()}`
+          );
+      const cleanKey = isAll
+        ? 'All'
+        : editingArticleCategory.key && editingArticleCategory.key !== 'All'
+          ? editingArticleCategory.key
+          : cleanId;
+      await saveArticleCategory(
+        {
+          ...editingArticleCategory,
+          id: cleanId,
+          key: cleanKey,
+        },
+        isNewArticleCategory
+      );
+      setEditingArticleCategory(null);
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleResetArticleCategories = async () => {
+    setBusyAction(true);
+    setStatusMessage(null);
+    try {
+      await resetArticleCategoriesToDefault();
+      setEditingArticleCategory(null);
+      setConfirmDeleteKey(null);
       notify('success', t.admin.saveSuccess);
     } catch (err) {
       notify('error', err instanceof Error ? err.message : t.admin.actionError);
@@ -1091,7 +1190,8 @@ export function AdminPage() {
                     {firestoreSyncedCounts.divisions} · Layanan: {firestoreSyncedCounts.services} ·
                     Produk: {firestoreSyncedCounts.products} · Proyek:{' '}
                     {firestoreSyncedCounts.projects} · Wawasan: {firestoreSyncedCounts.articles} ·
-                    Pesan: {contactMessages.length}
+                    Kat. Wawasan: {firestoreSyncedCounts.articleCategories} · Pesan:{' '}
+                    {contactMessages.length}
                   </p>
                 </div>
 
@@ -3338,27 +3438,44 @@ export function AdminPage() {
                           />
                         </div>
                         <div>
-                          <label className={labelClass}>{t.admin.fields.category}</label>
+                          <label htmlFor="admin-article-category" className={labelClass}>
+                            {t.admin.fields.category}
+                          </label>
                           <select
+                            id="admin-article-category"
                             value={editingArticle.category}
                             onChange={(e) => {
-                              const cat = e.target.value as ArticleCategory;
+                              const nextKey = e.target.value;
+                              const picked = selectableArticleCategories.find(
+                                (c) => c.key === nextKey
+                              );
                               setEditingArticle({
                                 ...editingArticle,
-                                category: cat,
-                                categoryLabel: ARTICLE_CATEGORY_MAP[cat],
+                                category: nextKey,
+                                categoryLabel: picked ? {...picked.label} : {id: nextKey, en: nextKey},
                               });
                             }}
                             className={inputClass}
                           >
-                            {(Object.keys(ARTICLE_CATEGORY_MAP) as ArticleCategory[]).map((cat) => (
-                              <option key={cat} value={cat}>
-                                {language === 'id'
-                                  ? ARTICLE_CATEGORY_MAP[cat].id
-                                  : ARTICLE_CATEGORY_MAP[cat].en}
+                            {!selectableArticleCategories.some(
+                              (c) => c.key === editingArticle.category
+                            ) &&
+                              editingArticle.category && (
+                                <option value={editingArticle.category}>
+                                  {localize(editingArticle.categoryLabel) || editingArticle.category}
+                                </option>
+                              )}
+                            {selectableArticleCategories.map((cat) => (
+                              <option key={cat.id} value={cat.key}>
+                                {localize(cat.label)}
                               </option>
                             ))}
                           </select>
+                          {selectableArticleCategories.length === 0 && (
+                            <p className="mt-1 text-xs text-amber-700">
+                              {t.admin.insightsCategories.emptyCategoryWarning}
+                            </p>
+                          )}
                         </div>
 
                         <div>
@@ -3554,100 +3671,371 @@ export function AdminPage() {
                       </div>
                     </form>
                   ) : (
-                    <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-5">
-                      <div className="flex flex-wrap items-center justify-between gap-4">
-                        <h2 className="font-display text-xl font-bold text-[#0F172A]">
-                          {t.admin.tabs.insights} ({articles.length})
-                        </h2>
-                        <button
-                          type="button"
-                          onClick={() => startEditArticle(createEmptyArticle(), true)}
-                          className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl cursor-pointer shadow-sm"
-                        >
-                          <Plus className="w-4 h-4" aria-hidden="true" />
-                          <span>{t.admin.createNewButton}</span>
-                        </button>
-                      </div>
+                    <div className="space-y-6">
+                      {/* Insights Categories Manager */}
+                      <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-5">
+                        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-200/70 pb-4">
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <Tag className="w-4 h-4 text-[#2563EB]" aria-hidden="true" />
+                              <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                                {t.admin.insightsCategories.title} ({articleCategories.length})
+                              </h2>
+                            </div>
+                            <p className="text-xs sm:text-sm text-[#64748B] max-w-2xl">
+                              {t.admin.insightsCategories.subtitle}
+                            </p>
+                          </div>
 
-                      <div className="divide-y divide-slate-200/70">
-                        {articles.map((art) => {
-                          const delKey = `art-${art.id}`;
-                          return (
-                            <div
-                              key={art.id}
-                              className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              disabled={busyAction}
+                              onClick={() => void handleResetArticleCategories()}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#0F172A] bg-white/80 hover:bg-white border border-slate-200 rounded-xl cursor-pointer disabled:opacity-60"
                             >
-                              <div className="flex items-center gap-3.5 min-w-0">
-                                <div className="w-16 h-11 rounded-lg overflow-hidden bg-[#0B1428] shrink-0 border border-slate-200/80">
-                                  <SafeImage
-                                    src={art.image}
-                                    alt={localize(art.imageAlt)}
-                                    className="w-full h-full object-cover"
-                                  />
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-1">
-                                    <span className="font-semibold text-[#2563EB]">
-                                      {art.featured ? t.admin.featuredBadge : t.admin.notFeaturedLabel}
-                                    </span>
-                                    <span>·</span>
-                                    <span>{localize(art.categoryLabel)}</span>
-                                    <span>·</span>
-                                    <span>{localize(art.publishedLabel)}</span>
-                                  </div>
-                                  <p className="font-display text-base font-bold text-[#0F172A] truncate">
-                                    {localize(art.title)}
-                                  </p>
-                                  <p className="text-xs text-[#64748B] line-clamp-1">
-                                    {localize(art.excerpt)}
-                                  </p>
-                                </div>
-                              </div>
+                              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>{t.admin.insightsCategories.resetDefaultButton}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                startEditArticleCategory(
+                                  createEmptyArticleCategory(articleCategories.length),
+                                  true
+                                )
+                              }
+                              className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl cursor-pointer shadow-sm"
+                            >
+                              <Plus className="w-4 h-4" aria-hidden="true" />
+                              <span>{t.admin.insightsCategories.addButton}</span>
+                            </button>
+                          </div>
+                        </div>
 
-                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {editingArticleCategory && (
+                          <form
+                            onSubmit={(e) => void handleSaveArticleCategory(e)}
+                            className="rounded-xl bg-white/75 border border-slate-200/90 p-5 space-y-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                              <h3 className="font-display text-base font-bold text-[#0F172A]">
+                                {isNewArticleCategory
+                                  ? t.admin.insightsCategories.addButton
+                                  : `${t.admin.editButton}: ${
+                                      localize(editingArticleCategory.label) ||
+                                      editingArticleCategory.id
+                                    }`}
+                              </h3>
+                              <div className="flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => startEditArticle(art, false)}
-                                  className="px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] hover:bg-slate-200 rounded-lg cursor-pointer"
+                                  onClick={() => {
+                                    setEditingArticleCategory(null);
+                                    setArticleCategoryErrors({});
+                                  }}
+                                  className="px-3.5 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
                                 >
-                                  {t.admin.editButton}
+                                  {t.admin.cancelButton}
                                 </button>
-                                {confirmDeleteKey === delKey ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setConfirmDeleteKey(null);
-                                        void deleteArticle(art.id).then(() =>
-                                          notify('success', t.admin.deleteSuccess)
-                                        );
-                                      }}
-                                      className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
-                                    >
-                                      {t.admin.confirmDeleteButton}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteKey(null)}
-                                      className="px-3 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
-                                    >
-                                      {t.admin.cancelButton}
-                                    </button>
-                                  </>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteKey(delKey)}
-                                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                                    <span>{t.admin.deleteButton}</span>
-                                  </button>
-                                )}
+                                <button
+                                  type="submit"
+                                  disabled={busyAction}
+                                  className="px-4 py-1.5 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg cursor-pointer disabled:opacity-60"
+                                >
+                                  {busyAction ? t.admin.savingButton : t.admin.saveButton}
+                                </button>
                               </div>
                             </div>
-                          );
-                        })}
+
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                              <div>
+                                <label htmlFor="admin-artcat-label-id" className={labelClass}>
+                                  {t.admin.insightsCategories.labelIdLabel}
+                                </label>
+                                <input
+                                  id="admin-artcat-label-id"
+                                  type="text"
+                                  maxLength={80}
+                                  value={editingArticleCategory.label.id}
+                                  onChange={(e) => {
+                                    setEditingArticleCategory({
+                                      ...editingArticleCategory,
+                                      label: {
+                                        ...editingArticleCategory.label,
+                                        id: e.target.value,
+                                      },
+                                    });
+                                    if (articleCategoryErrors.labelId) {
+                                      setArticleCategoryErrors((prev) => ({
+                                        ...prev,
+                                        labelId: undefined,
+                                      }));
+                                    }
+                                  }}
+                                  className={inputClass}
+                                />
+                                {articleCategoryErrors.labelId && (
+                                  <p className="mt-1 text-xs text-red-600">
+                                    {articleCategoryErrors.labelId}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div>
+                                <label htmlFor="admin-artcat-label-en" className={labelClass}>
+                                  {t.admin.insightsCategories.labelEnLabel}
+                                </label>
+                                <input
+                                  id="admin-artcat-label-en"
+                                  type="text"
+                                  maxLength={80}
+                                  value={editingArticleCategory.label.en}
+                                  onChange={(e) => {
+                                    setEditingArticleCategory({
+                                      ...editingArticleCategory,
+                                      label: {
+                                        ...editingArticleCategory.label,
+                                        en: e.target.value,
+                                      },
+                                    });
+                                    if (articleCategoryErrors.labelEn) {
+                                      setArticleCategoryErrors((prev) => ({
+                                        ...prev,
+                                        labelEn: undefined,
+                                      }));
+                                    }
+                                  }}
+                                  className={inputClass}
+                                />
+                                {articleCategoryErrors.labelEn && (
+                                  <p className="mt-1 text-xs text-red-600">
+                                    {articleCategoryErrors.labelEn}
+                                  </p>
+                                )}
+                              </div>
+
+                              {editingArticleCategory.id !== 'all' &&
+                                editingArticleCategory.key !== 'All' && (
+                                  <div>
+                                    <label htmlFor="admin-artcat-sort" className={labelClass}>
+                                      {t.admin.insightsCategories.sortOrderLabel}
+                                    </label>
+                                    <input
+                                      id="admin-artcat-sort"
+                                      type="number"
+                                      min={1}
+                                      max={1000}
+                                      value={editingArticleCategory.sortOrder}
+                                      onChange={(e) =>
+                                        setEditingArticleCategory({
+                                          ...editingArticleCategory,
+                                          sortOrder: Math.max(1, Number(e.target.value) || 1),
+                                        })
+                                      }
+                                      className={inputClass}
+                                    />
+                                  </div>
+                                )}
+                            </div>
+                          </form>
+                        )}
+
+                        <p className="text-xs text-[#64748B] leading-relaxed">
+                          {t.admin.insightsCategories.syncNote}
+                        </p>
+
+                        <div className="divide-y divide-slate-200/70">
+                          {articleCategories.map((cat) => {
+                            const isAll = cat.id === 'all' || cat.key === 'All';
+                            const delKey = `artcat-${cat.id}`;
+                            return (
+                              <div
+                                key={cat.id}
+                                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-1">
+                                    <span className="font-mono-tabular px-2 py-0.5 rounded-md bg-slate-100 text-[#0F172A] font-semibold">
+                                      #{cat.sortOrder}
+                                    </span>
+                                    {isAll && (
+                                      <span className="font-semibold text-[#2563EB]">
+                                        {t.admin.insightsCategories.allBadge}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="font-display text-sm sm:text-base font-bold text-[#0F172A]">
+                                    {cat.label.id}
+                                    {cat.label.en && cat.label.en !== cat.label.id && (
+                                      <span className="ml-2 text-xs font-normal text-[#64748B]">
+                                        / {cat.label.en}
+                                      </span>
+                                    )}
+                                  </p>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label={`${t.admin.editButton} ${localize(cat.label)}`}
+                                    onClick={() => startEditArticleCategory(cat, false)}
+                                    className="px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] hover:bg-slate-200 rounded-lg cursor-pointer"
+                                  >
+                                    {t.admin.editButton}
+                                  </button>
+                                  {!isAll &&
+                                    (confirmDeleteKey === delKey ? (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setConfirmDeleteKey(null);
+                                            void deleteArticleCategory(cat.id)
+                                              .then(() => notify('success', t.admin.deleteSuccess))
+                                              .catch((err) =>
+                                                notify(
+                                                  'error',
+                                                  err instanceof Error
+                                                    ? err.message
+                                                    : t.admin.actionError
+                                                )
+                                              );
+                                          }}
+                                          className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                        >
+                                          {t.admin.confirmDeleteButton}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmDeleteKey(null)}
+                                          className="px-3 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
+                                        >
+                                          {t.admin.cancelButton}
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        aria-label={`${t.admin.deleteButton} ${localize(cat.label)}`}
+                                        onClick={() => setConfirmDeleteKey(delKey)}
+                                        className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                        <span>{t.admin.deleteButton}</span>
+                                      </button>
+                                    ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Insights Articles List */}
+                      <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-5">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                            {t.admin.tabs.insights} ({articles.length})
+                          </h2>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              startEditArticle(createEmptyArticle(selectableArticleCategories), true)
+                            }
+                            className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl cursor-pointer shadow-sm"
+                          >
+                            <Plus className="w-4 h-4" aria-hidden="true" />
+                            <span>{t.admin.createNewButton}</span>
+                          </button>
+                        </div>
+
+                        <div className="divide-y divide-slate-200/70">
+                          {articles.map((art) => {
+                            const delKey = `art-${art.id}`;
+                            return (
+                              <div
+                                key={art.id}
+                                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                              >
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <div className="w-16 h-11 rounded-lg overflow-hidden bg-[#0B1428] shrink-0 border border-slate-200/80">
+                                    <SafeImage
+                                      src={art.image}
+                                      alt={localize(art.imageAlt)}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-1">
+                                      <span className="font-semibold text-[#2563EB]">
+                                        {art.featured
+                                          ? t.admin.featuredBadge
+                                          : t.admin.notFeaturedLabel}
+                                      </span>
+                                      <span>·</span>
+                                      <span>
+                                        {localize(
+                                          resolveArticleCategoryLabel(art, articleCategories)
+                                        )}
+                                      </span>
+                                      <span>·</span>
+                                      <span>{localize(art.publishedLabel)}</span>
+                                    </div>
+                                    <p className="font-display text-base font-bold text-[#0F172A] truncate">
+                                      {localize(art.title)}
+                                    </p>
+                                    <p className="text-xs text-[#64748B] line-clamp-1">
+                                      {localize(art.excerpt)}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => startEditArticle(art, false)}
+                                    className="px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] hover:bg-slate-200 rounded-lg cursor-pointer"
+                                  >
+                                    {t.admin.editButton}
+                                  </button>
+                                  {confirmDeleteKey === delKey ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmDeleteKey(null);
+                                          void deleteArticle(art.id).then(() =>
+                                            notify('success', t.admin.deleteSuccess)
+                                          );
+                                        }}
+                                        className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.confirmDeleteButton}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="px-3 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.cancelButton}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(delKey)}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span>{t.admin.deleteButton}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   )}

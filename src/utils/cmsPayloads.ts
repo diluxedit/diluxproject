@@ -1,5 +1,6 @@
 import type {
   ArticleCategory,
+  ArticleCategoryItem,
   ArticleItem,
   ContactFormValues,
   ContactMessageStatus,
@@ -7,6 +8,7 @@ import type {
   DivisionIconName,
   FounderAchievementItem,
   Language,
+  LocalizedText,
   ProductCategory,
   ProductItem,
   ProjectCategory,
@@ -333,7 +335,7 @@ export function serializeArticlePayload(
     titleEn: clampStr(article.title.en, 240),
     excerptId: clampStr(article.excerpt.id, 600),
     excerptEn: clampStr(article.excerpt.en, 600),
-    category: article.category as ArticleCategory,
+    category: clampStr(article.category === 'All' ? 'Technology' : article.category, 80, 'Technology'),
     categoryLabelId: clampStr(article.categoryLabel.id, 80),
     categoryLabelEn: clampStr(article.categoryLabel.en, 80),
     publishedAt: clampStr(article.publishedAt, 32, '2026-11-01'),
@@ -518,3 +520,95 @@ export function serializeFounderAchievementPayload(
     updatedAt: timestamps.updatedAt,
   };
 }
+
+export const DEFAULT_ARTICLE_CATEGORIES: ArticleCategoryItem[] = [
+  {id: 'all', key: 'All', label: {id: 'Semua', en: 'All'}, sortOrder: 0},
+  {id: 'technology', key: 'Technology', label: {id: 'Teknologi', en: 'Technology'}, sortOrder: 1},
+  {id: 'networking', key: 'Networking', label: {id: 'Jaringan', en: 'Networking'}, sortOrder: 2},
+  {id: 'software', key: 'Software', label: {id: 'Perangkat Lunak', en: 'Software'}, sortOrder: 3},
+  {id: 'hardware', key: 'Hardware', label: {id: 'Perangkat Keras', en: 'Hardware'}, sortOrder: 4},
+  {
+    id: 'digital-innovation',
+    key: 'Digital Innovation',
+    label: {id: 'Inovasi Digital', en: 'Digital Innovation'},
+    sortOrder: 5,
+  },
+  {id: 'tutorials', key: 'Tutorials', label: {id: 'Tutorial', en: 'Tutorials'}, sortOrder: 6},
+];
+
+export function getSelectableArticleCategories(
+  categories: ArticleCategoryItem[]
+): ArticleCategoryItem[] {
+  return categories.filter((cat) => cat.id !== 'all' && cat.key !== 'All');
+}
+
+export function resolveArticleCategoryLabel(
+  article: Pick<ArticleItem, 'category' | 'categoryLabel'>,
+  categories: ArticleCategoryItem[]
+): LocalizedText {
+  const matched = categories.find(
+    (cat) => cat.id !== 'all' && cat.key !== 'All' && cat.key === article.category
+  );
+  return matched ? matched.label : article.categoryLabel;
+}
+
+export type ArticleCategoryValidationErrors = Partial<Record<'labelId' | 'labelEn', string>>;
+
+export function validateArticleCategory(
+  item: ArticleCategoryItem,
+  lang: Language
+): {isValid: boolean; errors: ArticleCategoryValidationErrors} {
+  const errors: ArticleCategoryValidationErrors = {};
+  const labelId = item.label.id.trim();
+  const labelEn = item.label.en.trim();
+
+  if (Math.max(labelId.length, labelEn.length) < 2) {
+    errors.labelId =
+      lang === 'id'
+        ? 'Nama kategori minimal 2 karakter.'
+        : 'Category name must be at least 2 characters.';
+  } else if (labelId.length > 80) {
+    errors.labelId =
+      lang === 'id' ? 'Nama kategori maksimal 80 karakter.' : 'Category name max 80 characters.';
+  }
+
+  if (labelEn.length > 80) {
+    errors.labelEn =
+      lang === 'id'
+        ? 'Nama kategori (EN) maksimal 80 karakter.'
+        : 'English category name max 80 characters.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function serializeArticleCategoryPayload(
+  item: ArticleCategoryItem,
+  uid: string,
+  timestamps: {createdAt: unknown; updatedAt: unknown}
+) {
+  const primaryLabel = item.label.id.trim() || item.label.en.trim();
+  const secondaryLabel = item.label.en.trim() || item.label.id.trim();
+  const isAll = item.id === 'all' || item.key === 'All';
+  const resolvedKey = isAll
+    ? 'All'
+    : clampStr(
+        item.key && item.key !== 'All' ? item.key : sanitizeSlug(primaryLabel, 'category'),
+        80,
+        'category'
+      );
+
+  return {
+    key: resolvedKey,
+    labelId: clampStr(primaryLabel, 80, isAll ? 'Semua' : 'Kategori'),
+    labelEn: clampStr(secondaryLabel, 80, isAll ? 'All' : 'Category'),
+    sortOrder: isAll ? 0 : Math.max(1, Math.min(1000, Number(item.sortOrder ?? 1))),
+    updatedBy: uid,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+}
+

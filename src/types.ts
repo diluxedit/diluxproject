@@ -105,13 +105,14 @@ export interface ProjectItem {
   technologies: string[];
 }
 
-export type ArticleCategory =
-  | 'Technology'
-  | 'Networking'
-  | 'Software'
-  | 'Hardware'
-  | 'Digital Innovation'
-  | 'Tutorials';
+export type ArticleCategory = string;
+
+export interface ArticleCategoryItem {
+  id: string;
+  key: string;
+  label: LocalizedText;
+  sortOrder: number;
+}
 
 export interface ArticleItem {
   id: string;

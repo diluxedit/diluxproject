@@ -28,6 +28,7 @@ import {OperationType, auth, db, handleFirestoreError} from '../firebase';
 import {enLocale} from '../locales/en';
 import {idLocale} from '../locales/id';
 import type {
+  ArticleCategoryItem,
   ArticleItem,
   ContactFormValues,
   ContactMessageItem,
@@ -41,6 +42,7 @@ import type {
   ServiceItem,
 } from '../types';
 import {
+  DEFAULT_ARTICLE_CATEGORIES,
   DEFAULT_SITE_CONTACT_SETTINGS,
   ID_PATTERN,
   type SiteContactSettings,
@@ -51,6 +53,7 @@ import {
   normalizeWhatsAppUrl,
   sanitizeEmailAddress,
   sanitizeSlug,
+  serializeArticleCategoryPayload,
   serializeArticlePayload,
   serializeContactMessagePayload,
   serializeDivisionPayload,
@@ -117,6 +120,7 @@ interface FirebaseContextValue {
   products: ProductItem[];
   projects: ProjectItem[];
   articles: ArticleItem[];
+  articleCategories: ArticleCategoryItem[];
   founderAchievements: FounderAchievementItem[];
   admins: AdminRecord[];
   contactMessages: ContactMessageItem[];
@@ -128,6 +132,7 @@ interface FirebaseContextValue {
     products: number;
     projects: number;
     articles: number;
+    articleCategories: number;
     founderAchievements: number;
   };
   seedInitialDataToFirestore: () => Promise<void>;
@@ -142,6 +147,9 @@ interface FirebaseContextValue {
   deleteProject: (id: string) => Promise<void>;
   saveArticle: (article: ArticleItem, isNew?: boolean) => Promise<void>;
   deleteArticle: (id: string) => Promise<void>;
+  saveArticleCategory: (item: ArticleCategoryItem, isNew?: boolean) => Promise<void>;
+  deleteArticleCategory: (id: string) => Promise<void>;
+  resetArticleCategoriesToDefault: () => Promise<void>;
   saveFounderAchievement: (item: FounderAchievementItem, isNew?: boolean) => Promise<void>;
   deleteFounderAchievement: (id: string) => Promise<void>;
   addAdminUser: (uid: string, email: string, label: string) => Promise<void>;
@@ -201,6 +209,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
   const [dbProducts, setDbProducts] = useState<ProductItem[]>([]);
   const [dbProjects, setDbProjects] = useState<ProjectItem[]>([]);
   const [dbArticles, setDbArticles] = useState<ArticleItem[]>([]);
+  const [dbArticleCategories, setDbArticleCategories] = useState<ArticleCategoryItem[]>([]);
   const [dbFounderAchievements, setDbFounderAchievements] = useState<FounderAchievementItem[]>([]);
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageItem[]>([]);
@@ -461,6 +470,40 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'articles')
     );
 
+    const unsubArticleCategories = onSnapshot(
+      collection(db, 'articleCategories'),
+      (snap) => {
+        const list: ArticleCategoryItem[] = snap.docs.map((item) => {
+          const d = item.data();
+          const fallbackOrder = item.id === 'all' ? 0 : 1;
+          return {
+            id: item.id,
+            key: String(d.key || item.id),
+            label: {
+              id: String(d.labelId || d.key || item.id),
+              en: String(d.labelEn || d.labelId || d.key || item.id),
+            },
+            sortOrder: typeof d.sortOrder === 'number' ? d.sortOrder : fallbackOrder,
+          };
+        });
+        list.sort((a, b) => {
+          if (a.id === 'all' || a.key === 'All') {
+            return -1;
+          }
+          if (b.id === 'all' || b.key === 'All') {
+            return 1;
+          }
+          const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+          if (orderDiff !== 0) {
+            return orderDiff;
+          }
+          return a.label.id.localeCompare(b.label.id);
+        });
+        setDbArticleCategories(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'articleCategories')
+    );
+
     const unsubFounderAchievements = onSnapshot(
       collection(db, 'founderAchievements'),
       (snap) => {
@@ -496,6 +539,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       unsubProducts();
       unsubProjects();
       unsubArticles();
+      unsubArticleCategories();
       unsubFounderAchievements();
     };
   }, [authReady]);
@@ -670,6 +714,15 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       });
     }
 
+    if (dbArticleCategories.length === 0) {
+      DEFAULT_ARTICLE_CATEGORIES.forEach((cat) => {
+        batch.set(
+          doc(db, 'articleCategories', cat.id),
+          serializeArticleCategoryPayload(cat, uid, {createdAt: now, updatedAt: now})
+        );
+      });
+    }
+
     try {
       await batch.commit();
     } catch (error) {
@@ -821,6 +874,121 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
     }
   };
 
+  const saveArticleCategory = async (item: ArticleCategoryItem, isNew = false) => {
+    const uid = requireAdminUid();
+    const isAll = item.id === 'all' || item.key === 'All';
+    const rawBase = item.id || item.label.id || item.label.en || item.key;
+    const baseId = isAll ? 'all' : sanitizeSlug(rawBase, `kategori-${Date.now()}`);
+    const existingIds = new Set(
+      (dbArticleCategories.length > 0 ? dbArticleCategories : DEFAULT_ARTICLE_CATEGORIES).map(
+        (cat) => cat.id
+      )
+    );
+    const id =
+      isNew && !isAll && existingIds.has(baseId)
+        ? `${baseId}-${Date.now().toString().slice(-4)}`.slice(0, 100)
+        : baseId;
+    const normalizedItem: ArticleCategoryItem = {
+      ...item,
+      id,
+      key: isAll ? 'All' : item.key && item.key !== 'All' ? item.key : id,
+    };
+
+    if (dbArticleCategories.length === 0) {
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+      let replacedDefault = false;
+      DEFAULT_ARTICLE_CATEGORIES.forEach((cat) => {
+        const entry = cat.id === id ? normalizedItem : cat;
+        if (cat.id === id) {
+          replacedDefault = true;
+        }
+        batch.set(
+          doc(db, 'articleCategories', entry.id),
+          serializeArticleCategoryPayload(entry, uid, {createdAt: now, updatedAt: now})
+        );
+      });
+      if (!replacedDefault) {
+        batch.set(
+          doc(db, 'articleCategories', id),
+          serializeArticleCategoryPayload(normalizedItem, uid, {createdAt: now, updatedAt: now})
+        );
+      }
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `articleCategories/${id}`);
+      }
+      return;
+    }
+
+    const docRef = doc(db, 'articleCategories', id);
+    try {
+      const existingSnap = isNew ? null : await getDoc(docRef);
+      const timestamps =
+        existingSnap && existingSnap.exists()
+          ? {createdAt: existingSnap.data().createdAt, updatedAt: serverTimestamp()}
+          : {createdAt: serverTimestamp(), updatedAt: serverTimestamp()};
+      await setDoc(docRef, serializeArticleCategoryPayload(normalizedItem, uid, timestamps));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `articleCategories/${id}`);
+    }
+  };
+
+  const deleteArticleCategory = async (id: string) => {
+    const uid = requireAdminUid();
+    if (id === 'all') {
+      throw new Error('Kategori utama "Semua" tidak dapat dihapus.');
+    }
+    if (dbArticleCategories.length === 0) {
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+      DEFAULT_ARTICLE_CATEGORIES.filter((cat) => cat.id !== id).forEach((cat) => {
+        batch.set(
+          doc(db, 'articleCategories', cat.id),
+          serializeArticleCategoryPayload(cat, uid, {createdAt: now, updatedAt: now})
+        );
+      });
+      try {
+        await batch.commit();
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `articleCategories/${id}`);
+      }
+      return;
+    }
+    try {
+      await deleteDoc(doc(db, 'articleCategories', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `articleCategories/${id}`);
+    }
+  };
+
+  const resetArticleCategoriesToDefault = async () => {
+    const uid = requireAdminUid();
+    const batch = writeBatch(db);
+    const now = serverTimestamp();
+    const defaultIds = new Set(DEFAULT_ARTICLE_CATEGORIES.map((cat) => cat.id));
+
+    dbArticleCategories.forEach((cat) => {
+      if (!defaultIds.has(cat.id) && cat.id !== 'all') {
+        batch.delete(doc(db, 'articleCategories', cat.id));
+      }
+    });
+
+    DEFAULT_ARTICLE_CATEGORIES.forEach((cat) => {
+      batch.set(
+        doc(db, 'articleCategories', cat.id),
+        serializeArticleCategoryPayload(cat, uid, {createdAt: now, updatedAt: now})
+      );
+    });
+
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'articleCategories/reset');
+    }
+  };
+
   const saveFounderAchievement = async (item: FounderAchievementItem, isNew = false) => {
     const uid = requireAdminUid();
     const id = sanitizeSlug(
@@ -936,6 +1104,26 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       ? dbArticles
       : SEED_ARTICLES.map((a, i) => ({...a, featured: i < 3, sortOrder: i}));
 
+  const effectiveArticleCategories = useMemo<ArticleCategoryItem[]>(() => {
+    if (dbArticleCategories.length === 0) {
+      return DEFAULT_ARTICLE_CATEGORIES;
+    }
+    const hasAll = dbArticleCategories.some((c) => c.id === 'all' || c.key === 'All');
+    const combined = hasAll
+      ? [...dbArticleCategories]
+      : [DEFAULT_ARTICLE_CATEGORIES[0], ...dbArticleCategories];
+    combined.sort((a, b) => {
+      if (a.id === 'all' || a.key === 'All') {
+        return -1;
+      }
+      if (b.id === 'all' || b.key === 'All') {
+        return 1;
+      }
+      return (a.sortOrder ?? 0) - (b.sortOrder ?? 0);
+    });
+    return combined;
+  }, [dbArticleCategories]);
+
   const value = useMemo<FirebaseContextValue>(
     () => ({
       user,
@@ -956,6 +1144,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       products: effectiveProducts,
       projects: effectiveProjects,
       articles: effectiveArticles,
+      articleCategories: effectiveArticleCategories,
       founderAchievements: dbFounderAchievements,
       admins,
       contactMessages,
@@ -967,6 +1156,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
         products: dbProducts.length,
         projects: dbProjects.length,
         articles: dbArticles.length,
+        articleCategories: dbArticleCategories.length,
         founderAchievements: dbFounderAchievements.length,
       },
       seedInitialDataToFirestore,
@@ -981,6 +1171,9 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       deleteProject,
       saveArticle,
       deleteArticle,
+      saveArticleCategory,
+      deleteArticleCategory,
+      resetArticleCategoriesToDefault,
       saveFounderAchievement,
       deleteFounderAchievement,
       addAdminUser,
@@ -1002,6 +1195,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       effectiveProducts,
       effectiveProjects,
       effectiveArticles,
+      effectiveArticleCategories,
       dbFounderAchievements,
       admins,
       contactMessages,
@@ -1010,6 +1204,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       dbProducts.length,
       dbProjects.length,
       dbArticles.length,
+      dbArticleCategories.length,
     ]
   );
 

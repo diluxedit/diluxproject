@@ -16,12 +16,17 @@ import {
   sanitizeImageRef,
 } from './imageMedia';
 import {
+  DEFAULT_ARTICLE_CATEGORIES,
   buildMailtoUrl,
+  getSelectableArticleCategories,
   normalizeTikTokUrl,
   normalizeWhatsAppUrl,
+  resolveArticleCategoryLabel,
+  serializeArticleCategoryPayload,
   serializeFounderAchievementPayload,
   serializeSiteContactPayload,
   serializeSiteHomePayload,
+  validateArticleCategory,
   validateFounderAchievement,
   validateSiteContactSettings,
 } from './cmsPayloads';
@@ -330,5 +335,63 @@ test('validateFounderAchievement catches invalid fields and accepts Indonesian-o
   assert.equal(serialized.titleEn, 'Finalis LKS Teknologi Web');
   assert.equal(serialized.organizerEn, 'Dinas Pendidikan Provinsi');
   assert.equal(serialized.categoryEn, 'Kompetisi TI');
+});
+
+test('validateArticleCategory, getSelectableArticleCategories, and resolveArticleCategoryLabel handle custom and renamed categories', () => {
+  const invalid = validateArticleCategory(
+    {id: 'x', key: 'x', label: {id: 'A', en: ''}, sortOrder: 1},
+    'id'
+  );
+  assert.equal(invalid.isValid, false);
+  assert.ok(invalid.errors.labelId);
+
+  const valid = validateArticleCategory(
+    {id: 'keamanan-siber', key: 'keamanan-siber', label: {id: 'Keamanan Siber', en: ''}, sortOrder: 7},
+    'id'
+  );
+  assert.equal(valid.isValid, true);
+
+  const serializedCustom = serializeArticleCategoryPayload(
+    {id: 'keamanan-siber', key: '', label: {id: 'Keamanan Siber', en: ''}, sortOrder: 7},
+    'admin-uid-1',
+    {createdAt: 'CREATED', updatedAt: 'UPDATED'}
+  );
+  assert.equal(serializedCustom.key, 'keamanan-siber');
+  assert.equal(serializedCustom.labelId, 'Keamanan Siber');
+  assert.equal(serializedCustom.labelEn, 'Keamanan Siber');
+  assert.equal(serializedCustom.sortOrder, 7);
+
+  const selectable = getSelectableArticleCategories(DEFAULT_ARTICLE_CATEGORIES);
+  assert.equal(selectable.some((c) => c.id === 'all' || c.key === 'All'), false);
+  assert.equal(selectable.length, 6);
+
+  const renamedCategories = DEFAULT_ARTICLE_CATEGORIES.map((c) =>
+    c.key === 'Technology' ? {...c, label: {id: 'AI & Teknologi', en: 'AI & Technology'}} : c
+  );
+  const articleSample = {
+    id: 'a1',
+    slug: 'one',
+    category: 'Technology',
+    categoryLabel: {id: 'Teknologi', en: 'Technology'},
+  } as ArticleItem;
+
+  assert.deepEqual(resolveArticleCategoryLabel(articleSample, renamedCategories), {
+    id: 'AI & Teknologi',
+    en: 'AI & Technology',
+  });
+
+  const orphanArticle = {
+    id: 'a2',
+    slug: 'two',
+    category: 'legacy-topic',
+    categoryLabel: {id: 'Topik Lama', en: 'Legacy Topic'},
+  } as ArticleItem;
+  assert.deepEqual(resolveArticleCategoryLabel(orphanArticle, renamedCategories), {
+    id: 'Topik Lama',
+    en: 'Legacy Topic',
+  });
+
+  assert.equal(filterArticlesByCategory([articleSample, orphanArticle], 'legacy-topic').length, 1);
+  assert.equal(filterArticlesByCategory([articleSample, orphanArticle], 'All').length, 2);
 });
 

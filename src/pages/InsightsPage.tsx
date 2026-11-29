@@ -9,23 +9,19 @@ import {SafeImage} from '../components/SafeImage';
 import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
 import type {ArticleCategory} from '../types';
+import {resolveArticleCategoryLabel} from '../utils/cmsPayloads';
 import {filterArticlesByCategory, getRelatedArticles} from '../utils/filters';
-
-const ARTICLE_CATEGORIES: {value: ArticleCategory | 'All'; idLabel: string; enLabel: string}[] = [
-  {value: 'All', idLabel: 'Semua', enLabel: 'All'},
-  {value: 'Technology', idLabel: 'Teknologi', enLabel: 'Technology'},
-  {value: 'Networking', idLabel: 'Jaringan', enLabel: 'Networking'},
-  {value: 'Software', idLabel: 'Perangkat Lunak', enLabel: 'Software'},
-  {value: 'Hardware', idLabel: 'Perangkat Keras', enLabel: 'Hardware'},
-  {value: 'Digital Innovation', idLabel: 'Inovasi Digital', enLabel: 'Digital Innovation'},
-  {value: 'Tutorials', idLabel: 'Tutorial', enLabel: 'Tutorials'},
-];
 
 export function InsightsPage() {
   const {slug} = useParams<{slug?: string}>();
-  const {language, t, localize} = useLanguage();
-  const {articles} = useFirebase();
-  const [activeCategory, setActiveCategory] = useState<ArticleCategory | 'All'>('All');
+  const {t, localize} = useLanguage();
+  const {articles, articleCategories} = useFirebase();
+  const [activeCategory, setActiveCategory] = useState<ArticleCategory>('All');
+
+  const safeActiveCategory =
+    activeCategory === 'All' || articleCategories.some((c) => c.key === activeCategory)
+      ? activeCategory
+      : 'All';
 
   const selectedArticle = slug ? articles.find((a) => a.slug === slug) : undefined;
 
@@ -78,7 +74,7 @@ export function InsightsPage() {
                     <span aria-hidden="true">·</span>
                   </>
                 )}
-                <span>{localize(selectedArticle.categoryLabel)}</span>
+                <span>{localize(resolveArticleCategoryLabel(selectedArticle, articleCategories))}</span>
                 <span aria-hidden="true">·</span>
                 <span>{localize(selectedArticle.publishedLabel)}</span>
                 <span aria-hidden="true">·</span>
@@ -154,7 +150,7 @@ export function InsightsPage() {
     );
   }
 
-  const filteredArticles = filterArticlesByCategory(articles, activeCategory);
+  const filteredArticles = filterArticlesByCategory(articles, safeActiveCategory);
 
   return (
     <>
@@ -189,30 +185,36 @@ export function InsightsPage() {
               aria-label="Article categories"
               className="inline-flex flex-wrap items-center gap-1.5 p-1.5 liquid-glass-control rounded-2xl mb-8"
             >
-              {ARTICLE_CATEGORIES.map((cat) => (
+              {articleCategories.map((cat) => (
                 <button
-                  key={cat.value}
+                  key={cat.id}
                   type="button"
-                  onClick={() => setActiveCategory(cat.value)}
+                  onClick={() => setActiveCategory(cat.key)}
                   className={`px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors cursor-pointer whitespace-nowrap ${
-                    activeCategory === cat.value
+                    safeActiveCategory === cat.key
                       ? 'bg-[#0B1428] text-white shadow-sm'
                       : 'text-[#64748B] hover:text-[#0F172A] hover:bg-white/60'
                   }`}
                 >
-                  {language === 'id' ? cat.idLabel : cat.enLabel}
+                  {localize(cat.label)}
                 </button>
               ))}
             </div>
           </RevealSection>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredArticles.map((article, idx) => (
-              <RevealSection key={`${activeCategory}-${article.id}`} delayIndex={idx} variant="scale" className="flex">
-                <ArticleCard article={article} />
-              </RevealSection>
-            ))}
-          </div>
+          {filteredArticles.length === 0 ? (
+            <div className="liquid-glass-light rounded-2xl p-8 text-center text-sm text-[#64748B]">
+              {t.insights.emptyFilter}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredArticles.map((article, idx) => (
+                <RevealSection key={`${safeActiveCategory}-${article.id}`} delayIndex={idx} variant="scale" className="flex">
+                  <ArticleCard article={article} />
+                </RevealSection>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </>

@@ -295,7 +295,7 @@
         "titleEn": { "type": "string", "maxLength": 240 },
         "excerptId": { "type": "string", "maxLength": 600 },
         "excerptEn": { "type": "string", "maxLength": 600 },
-        "category": { "type": "string", "enum": ["Technology", "Networking", "Software", "Hardware", "Digital Innovation", "Tutorials"] },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
         "categoryLabelId": { "type": "string", "maxLength": 80 },
         "categoryLabelEn": { "type": "string", "maxLength": 80 },
         "publishedAt": { "type": "string", "maxLength": 32 },
@@ -430,6 +430,29 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ArticleCategory": {
+      "title": "ArticleCategory",
+      "description": "Configurable Insights article category and filter chip label.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "labelId": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "labelEn": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "sortOrder": { "type": "number" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "key",
+        "labelId",
+        "labelEn",
+        "sortOrder",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -468,6 +491,10 @@
     "/articles/{articleId}": {
       "schema": { "$ref": "#/entities/Article" },
       "description": "Publicly readable editorial insights articles, editable only by admins."
+    },
+    "/articleCategories/{categoryId}": {
+      "schema": { "$ref": "#/entities/ArticleCategory" },
+      "description": "Publicly readable configurable Insights categories, editable only by admins."
     },
     "/contactMessages/{messageId}": {
       "schema": { "$ref": "#/entities/ContactMessage" },
