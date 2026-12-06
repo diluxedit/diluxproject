@@ -71,6 +71,12 @@ service cloud.firestore {
         (val.size() == 0 || (val[0] is string && val[0].size() <= maxItemLen));
     }
 
+    function isImageRefList(val, maxItems) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || isValidImageRef(val[0]));
+    }
+
     function hasValidCreateTimestamps(data) {
       return data.createdAt == request.time && data.updatedAt == request.time;
     }
@@ -195,6 +201,38 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidGalleryItem(data) {
+      return data.keys().hasAll([
+          'titleId', 'titleEn', 'captionId', 'captionEn', 'category',
+          'categoryLabelId', 'categoryLabelEn', 'capturedDate', 'location',
+          'image', 'imageAltId', 'imageAltEn', 'featured', 'sortOrder',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'titleId', 'titleEn', 'captionId', 'captionEn', 'category',
+          'categoryLabelId', 'categoryLabelEn', 'capturedDate', 'location',
+          'image', 'imageAltId', 'imageAltEn', 'featured', 'sortOrder',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isStr(data.titleId, 1, 200) &&
+        isStr(data.titleEn, 1, 200) &&
+        isStr(data.captionId, 1, 600) &&
+        isStr(data.captionEn, 1, 600) &&
+        data.category in ['Activities & Team', 'Infrastructure & Lab', 'Products & UI', 'Creative Works', 'Events & Milestones'] &&
+        isStr(data.categoryLabelId, 1, 80) &&
+        isStr(data.categoryLabelEn, 1, 80) &&
+        isStr(data.capturedDate, 4, 32) &&
+        isStr(data.location, 1, 160) &&
+        isValidImageRef(data.image) &&
+        isStr(data.imageAltId, 1, 240) &&
+        isStr(data.imageAltEn, 1, 240) &&
+        data.featured is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedBy == request.auth.uid &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidDivision(data) {
       return data.keys().hasAll([
           'slug', 'name', 'shortLabelId', 'shortLabelEn', 'icon',
@@ -258,7 +296,7 @@ service cloud.firestore {
       return data.keys().hasAll([
           'slug', 'isDemo', 'featured', 'name', 'category',
           'categoryLabelId', 'categoryLabelEn', 'statusId', 'statusEn',
-          'image', 'imageAltId', 'imageAltEn',
+          'image', 'galleryImages', 'imageAltId', 'imageAltEn',
           'shortDescriptionId', 'shortDescriptionEn',
           'fullDescriptionId', 'fullDescriptionEn',
           'capabilitiesId', 'capabilitiesEn', 'sortOrder',
@@ -267,7 +305,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'slug', 'isDemo', 'featured', 'name', 'category',
           'categoryLabelId', 'categoryLabelEn', 'statusId', 'statusEn',
-          'image', 'imageAltId', 'imageAltEn',
+          'image', 'galleryImages', 'imageAltId', 'imageAltEn',
           'shortDescriptionId', 'shortDescriptionEn',
           'fullDescriptionId', 'fullDescriptionEn',
           'capabilitiesId', 'capabilitiesEn', 'sortOrder',
@@ -283,6 +321,7 @@ service cloud.firestore {
         isStr(data.statusId, 1, 80) &&
         isStr(data.statusEn, 1, 80) &&
         isValidImageRef(data.image) &&
+        isImageRefList(data.galleryImages, 5) &&
         isStr(data.imageAltId, 1, 240) &&
         isStr(data.imageAltEn, 1, 240) &&
         isStr(data.shortDescriptionId, 1, 600) &&
@@ -409,6 +448,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidProductOrder(data) {
+      return data.keys().hasAll([
+          'productId', 'productSlug', 'productName',
+          'customerName', 'customerEmail', 'customerWhatsapp',
+          'quantity', 'notes', 'language', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'productId', 'productSlug', 'productName',
+          'customerName', 'customerEmail', 'customerWhatsapp',
+          'quantity', 'notes', 'language', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.productId) &&
+        isValidId(data.productSlug) &&
+        isStr(data.productName, 1, 160) &&
+        isStr(data.customerName, 2, 120) &&
+        isStr(data.customerEmail, 5, 200) &&
+        data.customerEmail.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        isStr(data.customerWhatsapp, 8, 40) &&
+        data.quantity is number && data.quantity >= 1 && data.quantity <= 1000 &&
+        isStr(data.notes, 5, 2000) &&
+        data.language in ['id', 'en'] &&
+        data.status in ['new', 'contacted', 'in_progress', 'completed', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Admins (PII isolated strictly to authorized admins)
@@ -500,13 +565,37 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'slug', 'isDemo', 'featured', 'name', 'category',
           'categoryLabelId', 'categoryLabelEn', 'statusId', 'statusEn',
-          'image', 'imageAltId', 'imageAltEn',
+          'image', 'galleryImages', 'imageAltId', 'imageAltEn',
           'shortDescriptionId', 'shortDescriptionEn',
           'fullDescriptionId', 'fullDescriptionEn',
           'capabilitiesId', 'capabilitiesEn', 'sortOrder',
           'updatedBy', 'updatedAt'
         ]);
       allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // 5B. Product Orders (Public submit-only; PII isolated strictly to authorized admins)
+    match /productOrders/{orderId} {
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId) &&
+        isValidProductOrder(incoming()) &&
+        incoming().status == 'new' &&
+        hasValidCreateTimestamps(incoming());
+      allow update: if isValidId(orderId) && isAdmin() &&
+        isValidProductOrder(incoming()) &&
+        incoming().productId == existing().productId &&
+        incoming().productSlug == existing().productSlug &&
+        incoming().productName == existing().productName &&
+        incoming().customerName == existing().customerName &&
+        incoming().customerEmail == existing().customerEmail &&
+        incoming().customerWhatsapp == existing().customerWhatsapp &&
+        incoming().quantity == existing().quantity &&
+        incoming().notes == existing().notes &&
+        incoming().language == existing().language &&
+        hasValidUpdateTimestamps(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(orderId) && isAdmin();
     }
 
     // 6. Projects
@@ -621,6 +710,25 @@ service cloud.firestore {
           'key', 'labelId', 'labelEn', 'sortOrder', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isValidId(categoryId) && isAdmin() && categoryId != 'all';
+    }
+
+    // 12. Visual Gallery (Publicly readable curated photography; Admin CRUD only)
+    match /gallery/{galleryId} {
+      allow get: if isValidId(galleryId);
+      allow list: if true;
+      allow create: if isValidId(galleryId) && isAdmin() &&
+        isValidGalleryItem(incoming()) &&
+        hasValidCreateTimestamps(incoming());
+      allow update: if isValidId(galleryId) && isAdmin() &&
+        isValidGalleryItem(incoming()) &&
+        hasValidUpdateTimestamps(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleId', 'titleEn', 'captionId', 'captionEn', 'category',
+          'categoryLabelId', 'categoryLabelEn', 'capturedDate', 'location',
+          'image', 'imageAltId', 'imageAltEn', 'featured', 'sortOrder',
+          'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(galleryId) && isAdmin();
     }
   }
 }

@@ -16,6 +16,10 @@ export const PRODUCTS: ProductItem[] = [
       en: 'DEMO Concept',
     },
     image: '/src/assets/images/project_web_platform_1795578912321.jpg',
+    galleryImages: [
+      '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+      '/src/assets/images/insight_engineering_arch_1795578912165.jpg',
+    ],
     imageAlt: {
       id: 'Pratinjau antarmuka aplikasi web modular pada laptop di meja kerja modern',
       en: 'Modular web application interface preview displayed on a modern laptop workstation',
@@ -56,6 +60,10 @@ export const PRODUCTS: ProductItem[] = [
       en: 'DEMO Prototype',
     },
     image: '/src/assets/images/project_network_infra_1795578911622.jpg',
+    galleryImages: [
+      '/src/assets/images/gallery_network_rack_1796540417052.jpg',
+      '/src/assets/images/hero_dilux_tech_1795578910701.jpg',
+    ],
     imageAlt: {
       id: 'Ilustrasi rak server jaringan terstruktur dengan pencahayaan biru halus',
       en: 'Structured network server rack with subtle blue indicator lighting',
@@ -96,6 +104,10 @@ export const PRODUCTS: ProductItem[] = [
       en: 'DEMO Concept',
     },
     image: '/src/assets/images/project_brand_system_1795578912566.jpg',
+    galleryImages: [
+      '/src/assets/images/gallery_creative_workshop_1796540417100.jpg',
+      '/src/assets/images/gallery_digital_showcase_1796540420000.jpg',
+    ],
     imageAlt: {
       id: 'Lembar spesimen tipografi dan sistem tata letak desain minimalis di studio',
       en: 'Minimalist typography specimen and layout grid system on a design studio table',
@@ -136,6 +148,10 @@ export const PRODUCTS: ProductItem[] = [
       en: 'DEMO Exploration',
     },
     image: '/src/assets/images/hero_dilux_tech_1795578910701.jpg',
+    galleryImages: [
+      '/src/assets/images/gallery_hardware_iot_1796540418040.jpg',
+      '/src/assets/images/gallery_network_rack_1796540417052.jpg',
+    ],
     imageAlt: {
       id: 'Arsitektur ruang teknologi modern bernuansa navy gelap dan pencahayaan biru',
       en: 'Modern minimalist technology architecture in deep navy with subtle blue lighting',

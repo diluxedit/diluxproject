@@ -7,6 +7,7 @@ import {AboutPage} from './pages/AboutPage';
 import {AdminPage} from './pages/AdminPage';
 import {ContactPage} from './pages/ContactPage';
 import {DivisionsPage} from './pages/DivisionsPage';
+import {GalleryPage} from './pages/GalleryPage';
 import {HomePage} from './pages/HomePage';
 import {InsightsPage} from './pages/InsightsPage';
 import {ProductsPage} from './pages/ProductsPage';
@@ -29,6 +30,7 @@ export default function App() {
                 <Route path="/products" element={<ProductsPage />} />
                 <Route path="/projects" element={<ProjectsPage />} />
                 <Route path="/projects/:slug" element={<ProjectsPage />} />
+                <Route path="/gallery" element={<GalleryPage />} />
                 <Route path="/insights" element={<InsightsPage />} />
                 <Route path="/insights/:slug" element={<InsightsPage />} />
                 <Route path="/contact" element={<ContactPage />} />

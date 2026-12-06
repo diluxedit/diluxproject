@@ -1,5 +1,6 @@
 import {
   Award,
+  Camera,
   Check,
   Copy,
   Database,
@@ -22,6 +23,7 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
+  ShoppingBag,
   Star,
   Tag,
   Trash2,
@@ -42,8 +44,11 @@ import type {
   Division,
   DivisionIconName,
   FounderAchievementItem,
+  GalleryCategory,
+  GalleryItem,
   ProductCategory,
   ProductItem,
+  ProductOrderStatus,
   ProjectCategory,
   ProjectItem,
   ServiceIconName,
@@ -53,6 +58,8 @@ import {
   type ArticleCategoryValidationErrors,
   DEFAULT_SITE_CONTACT_SETTINGS,
   type FounderAchievementValidationErrors,
+  GALLERY_CATEGORY_MAP,
+  type GalleryValidationErrors,
   type SiteContactSettings,
   type SiteContactValidationErrors,
   type SiteHomeSettings,
@@ -64,13 +71,17 @@ import {
   sanitizeSlug,
   validateArticleCategory,
   validateFounderAchievement,
+  validateGalleryItem,
   validateSiteContactSettings,
 } from '../utils/cmsPayloads';
 import {
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_HERO_IMAGE_URL,
+  MAX_PRODUCT_GALLERY_IMAGES,
   PRESET_IMAGE_ASSETS,
+  getProductAllImages,
 } from '../utils/imageMedia';
+import {buildDirectWhatsAppChatUrl} from '../utils/validation';
 
 type AdminTab =
   | 'home'
@@ -79,6 +90,8 @@ type AdminTab =
   | 'media'
   | 'projects'
   | 'products'
+  | 'orders'
+  | 'gallery'
   | 'insights'
   | 'divisions'
   | 'messages'
@@ -157,6 +170,7 @@ function createEmptyProduct(): ProductItem {
     categoryLabel: {id: 'Aplikasi Web', en: 'Web Applications'},
     status: {id: 'Rilis Aktif', en: 'Active Release'},
     image: PRESET_IMAGE_ASSETS[2].value,
+    galleryImages: [],
     imageAlt: {id: 'Pratinjau produk digital DILUX GROUP', en: 'DILUX GROUP digital product preview'},
     shortDescription: {id: '', en: ''},
     fullDescription: {id: '', en: ''},
@@ -235,6 +249,24 @@ function createEmptyAchievement(nextOrder = 0): FounderAchievementItem {
   };
 }
 
+function createEmptyGalleryItem(nextOrder = 0): GalleryItem {
+  const ts = Date.now().toString().slice(-4);
+  const category: GalleryCategory = 'Activities & Team';
+  return {
+    id: `galeri-${ts}`,
+    title: {id: '', en: ''},
+    caption: {id: '', en: ''},
+    category,
+    categoryLabel: {...GALLERY_CATEGORY_MAP[category]},
+    capturedDate: new Date().toISOString().slice(0, 7),
+    location: 'Studio DILUX · Banjar',
+    image: PRESET_IMAGE_ASSETS[6].value,
+    imageAlt: {id: 'Dokumentasi DILUX GROUP', en: 'DILUX GROUP visual documentation'},
+    featured: true,
+    sortOrder: nextOrder,
+  };
+}
+
 const inputClass =
   'w-full px-3.5 py-2.5 text-sm text-[#0F172A] bg-white/85 backdrop-blur-sm border border-slate-200/90 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#2563EB] focus:border-[#2563EB]';
 const labelClass = 'block text-xs font-semibold text-[#0F172A] mb-1.5';
@@ -260,8 +292,10 @@ export function AdminPage() {
     articles,
     articleCategories,
     founderAchievements,
+    gallery,
     admins,
     contactMessages,
+    productOrders,
     firestoreSyncedCounts,
     seedInitialDataToFirestore,
     saveHomeSettings,
@@ -280,16 +314,21 @@ export function AdminPage() {
     resetArticleCategoriesToDefault,
     saveFounderAchievement,
     deleteFounderAchievement,
+    saveGalleryItem,
+    deleteGalleryItem,
     addAdminUser,
     removeAdminUser,
     updateContactMessageStatus,
     deleteContactMessage,
+    updateProductOrderStatus,
+    deleteProductOrder,
   } = useFirebase();
 
   const selectableArticleCategories = getSelectableArticleCategories(articleCategories);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('home');
   const [messageStatusFilter, setMessageStatusFilter] = useState<'all' | ContactMessageStatus>('all');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<'all' | ProductOrderStatus>('all');
   const [authError, setAuthError] = useState('');
   const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -358,6 +397,11 @@ export function AdminPage() {
   const [achievementErrors, setAchievementErrors] =
     useState<FounderAchievementValidationErrors>({});
 
+  // Gallery item editor state
+  const [editingGalleryItem, setEditingGalleryItem] = useState<GalleryItem | null>(null);
+  const [isNewGalleryItem, setIsNewGalleryItem] = useState(false);
+  const [galleryErrors, setGalleryErrors] = useState<GalleryValidationErrors>({});
+
   // Admin management state
   const [newAdminUid, setNewAdminUid] = useState('');
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -383,7 +427,8 @@ export function AdminPage() {
     firestoreSyncedCounts.products === 0 ||
     firestoreSyncedCounts.projects === 0 ||
     firestoreSyncedCounts.articles === 0 ||
-    firestoreSyncedCounts.articleCategories === 0;
+    firestoreSyncedCounts.articleCategories === 0 ||
+    firestoreSyncedCounts.gallery === 0;
 
   const isInIframe =
     typeof window !== 'undefined' &&
@@ -630,7 +675,10 @@ export function AdminPage() {
   };
 
   const startEditProduct = (prod: ProductItem, asNew = false) => {
-    setEditingProduct({...prod});
+    setEditingProduct({
+      ...prod,
+      galleryImages: [...(prod.galleryImages || [])],
+    });
     setIsNewProduct(asNew);
     setProductCapIdText(prod.capabilities.id.join('\n'));
     setProductCapEnText(prod.capabilities.en.join('\n'));
@@ -651,6 +699,10 @@ export function AdminPage() {
           ...editingProduct,
           id: isNewProduct ? cleanSlug : editingProduct.id,
           slug: cleanSlug,
+          galleryImages: (editingProduct.galleryImages || [])
+            .map((img) => img.trim())
+            .filter(Boolean)
+            .slice(0, MAX_PRODUCT_GALLERY_IMAGES),
           capabilities: {
             id: splitLines(productCapIdText),
             en: splitLines(productCapEnText),
@@ -968,6 +1020,81 @@ export function AdminPage() {
     }
   };
 
+  const startEditGalleryItem = (item: GalleryItem, asNew = false) => {
+    setEditingGalleryItem({
+      ...item,
+      title: {...item.title},
+      caption: {...item.caption},
+      categoryLabel: {...item.categoryLabel},
+      imageAlt: {...item.imageAlt},
+    });
+    setIsNewGalleryItem(asNew);
+    setGalleryErrors({});
+    setStatusMessage(null);
+  };
+
+  const handleSaveGalleryItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGalleryItem) {
+      return;
+    }
+    const validation = validateGalleryItem(editingGalleryItem, language);
+    if (!validation.isValid) {
+      setGalleryErrors(validation.errors);
+      return;
+    }
+    setGalleryErrors({});
+    setBusyAction(true);
+    setStatusMessage(null);
+    try {
+      const cleanId = sanitizeSlug(
+        isNewGalleryItem
+          ? editingGalleryItem.title.id || editingGalleryItem.title.en || editingGalleryItem.id
+          : editingGalleryItem.id,
+        `galeri-${Date.now()}`
+      );
+      await saveGalleryItem(
+        {
+          ...editingGalleryItem,
+          id: isNewGalleryItem ? cleanId : editingGalleryItem.id,
+        },
+        isNewGalleryItem
+      );
+      setEditingGalleryItem(null);
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const toggleGalleryFeatured = async (item: GalleryItem) => {
+    setBusyAction(true);
+    try {
+      await saveGalleryItem({...item, featured: !item.featured}, false);
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleSaveGalleryImage = async (item: GalleryItem) => {
+    setBusyAction(true);
+    setStatusMessage(null);
+    try {
+      const nextImage = getMediaDraft(`gal:${item.id}`, item.image);
+      await saveGalleryItem({...item, image: nextImage}, false);
+      notify('success', t.admin.saveSuccess);
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : t.admin.actionError);
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   return (
     <>
       <PageHead title={t.admin.pageTitle} description={t.admin.pageDescription} />
@@ -1188,8 +1315,9 @@ export function AdminPage() {
                     {firestoreSyncedCounts.siteContactSettings} · Prestasi:{' '}
                     {firestoreSyncedCounts.founderAchievements} · Divisi:{' '}
                     {firestoreSyncedCounts.divisions} · Layanan: {firestoreSyncedCounts.services} ·
-                    Produk: {firestoreSyncedCounts.products} · Proyek:{' '}
-                    {firestoreSyncedCounts.projects} · Wawasan: {firestoreSyncedCounts.articles} ·
+                    Produk: {firestoreSyncedCounts.products} · Pesanan: {productOrders.length} ·
+                    Proyek: {firestoreSyncedCounts.projects} · Galeri:{' '}
+                    {firestoreSyncedCounts.gallery} · Wawasan: {firestoreSyncedCounts.articles} ·
                     Kat. Wawasan: {firestoreSyncedCounts.articleCategories} · Pesan:{' '}
                     {contactMessages.length}
                   </p>
@@ -1242,6 +1370,15 @@ export function AdminPage() {
                       {id: 'media', label: t.admin.tabs.media, icon: ImageIcon},
                       {id: 'projects', label: t.admin.tabs.projects, icon: FolderKanban},
                       {id: 'products', label: t.admin.tabs.products, icon: Package},
+                      {
+                        id: 'orders',
+                        label:
+                          productOrders.filter((o) => o.status === 'new').length > 0
+                            ? `${t.admin.tabs.orders} (${productOrders.filter((o) => o.status === 'new').length})`
+                            : t.admin.tabs.orders,
+                        icon: ShoppingBag,
+                      },
+                      {id: 'gallery', label: t.admin.tabs.gallery, icon: Camera},
                       {id: 'insights', label: t.admin.tabs.insights, icon: Newspaper},
                       {id: 'divisions', label: t.admin.tabs.divisionsServices, icon: Layers},
                       {
@@ -1659,6 +1796,48 @@ export function AdminPage() {
                                 <Star className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span>
                                   {art.featured
+                                    ? t.admin.featuredBadge
+                                    : t.admin.notFeaturedLabel}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+
+                      {/* Featured Gallery */}
+                      <div className="border border-slate-200 rounded-xl p-4 space-y-3 lg:col-span-2">
+                        <h3 className="text-sm font-bold text-[#0F172A]">
+                          {t.admin.homeForm.featuredGallery}
+                        </h3>
+                        <ul className="divide-y divide-slate-100">
+                          {gallery.map((item) => (
+                            <li
+                              key={item.id}
+                              className="py-2.5 flex items-center justify-between gap-3"
+                            >
+                              <div className="min-w-0">
+                                <p className="text-sm font-medium text-[#0F172A] truncate">
+                                  {localize(item.title)}
+                                </p>
+                                <p className="text-xs text-[#64748B]">
+                                  {localize(item.categoryLabel)} · {item.capturedDate} ·{' '}
+                                  {item.location}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={busyAction}
+                                onClick={() => void toggleGalleryFeatured(item)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer shrink-0 ${
+                                  item.featured
+                                    ? 'bg-[#2563EB] border-[#2563EB] text-white'
+                                    : 'bg-white border-slate-200 text-[#64748B] hover:text-[#0F172A]'
+                                }`}
+                              >
+                                <Star className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>
+                                  {item.featured
                                     ? t.admin.featuredBadge
                                     : t.admin.notFeaturedLabel}
                                 </span>
@@ -2463,6 +2642,7 @@ export function AdminPage() {
                           const draftKey = `prod:${prod.id}`;
                           const currentVal = getMediaDraft(draftKey, prod.image);
                           const isDirty = currentVal !== prod.image;
+                          const totalPhotos = getProductAllImages(prod).length;
                           return (
                             <div
                               key={prod.id}
@@ -2471,28 +2651,41 @@ export function AdminPage() {
                               <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div className="min-w-0">
                                   <p className="text-xs font-semibold text-[#2563EB]">
-                                    {localize(prod.categoryLabel)}
+                                    {localize(prod.categoryLabel)} · {totalPhotos}{' '}
+                                    {t.admin.fields.photoCountSuffix}
                                   </p>
                                   <p className="font-display text-base font-bold text-[#0F172A] truncate">
                                     {prod.name}
                                   </p>
                                 </div>
-                                <button
-                                  type="button"
-                                  disabled={busyAction || !isDirty}
-                                  onClick={() => void handleSaveProductImage(prod)}
-                                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors shrink-0 ${
-                                    isDirty
-                                      ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer shadow-sm'
-                                      : 'bg-slate-200/70 text-[#64748B] cursor-not-allowed'
-                                  }`}
-                                >
-                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span>{t.admin.mediaTab.saveItemPhotoButton}</span>
-                                </button>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      startEditProduct(prod, false);
+                                      setActiveTab('products');
+                                    }}
+                                    className="px-3 py-2 text-xs font-semibold text-[#0F172A] bg-white hover:bg-slate-50 border border-slate-200 rounded-xl cursor-pointer"
+                                  >
+                                    {t.admin.editButton}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busyAction || !isDirty}
+                                    onClick={() => void handleSaveProductImage(prod)}
+                                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors shrink-0 ${
+                                      isDirty
+                                        ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer shadow-sm'
+                                        : 'bg-slate-200/70 text-[#64748B] cursor-not-allowed'
+                                    }`}
+                                  >
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{t.admin.mediaTab.saveItemPhotoButton}</span>
+                                  </button>
+                                </div>
                               </div>
                               <ImagePickerField
-                                label={t.admin.fields.image}
+                                label={t.admin.fields.productPrimaryImage}
                                 value={currentVal}
                                 onChange={(next) => setMediaDraft(draftKey, next)}
                                 language={language}
@@ -2536,6 +2729,61 @@ export function AdminPage() {
                                   type="button"
                                   disabled={busyAction || !isDirty}
                                   onClick={() => void handleSaveArticleImage(art)}
+                                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors shrink-0 ${
+                                    isDirty
+                                      ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer shadow-sm'
+                                      : 'bg-slate-200/70 text-[#64748B] cursor-not-allowed'
+                                  }`}
+                                >
+                                  <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <span>{t.admin.mediaTab.saveItemPhotoButton}</span>
+                                </button>
+                              </div>
+                              <ImagePickerField
+                                label={t.admin.fields.image}
+                                value={currentVal}
+                                onChange={(next) => setMediaDraft(draftKey, next)}
+                                language={language}
+                                labels={t.admin.imagePicker}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Gallery Collection Photos */}
+                  <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-5">
+                    <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                      {t.admin.mediaTab.gallerySectionTitle} ({gallery.length})
+                    </h2>
+                    {gallery.length === 0 ? (
+                      <p className="text-sm text-[#64748B]">{t.admin.mediaTab.emptyItems}</p>
+                    ) : (
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+                        {gallery.map((item) => {
+                          const draftKey = `gal:${item.id}`;
+                          const currentVal = getMediaDraft(draftKey, item.image);
+                          const isDirty = currentVal !== item.image;
+                          return (
+                            <div
+                              key={item.id}
+                              className="rounded-2xl border border-slate-200/80 bg-white/60 p-4 sm:p-5 space-y-4"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-[#2563EB]">
+                                    {localize(item.categoryLabel)} · {item.capturedDate}
+                                  </p>
+                                  <p className="font-display text-base font-bold text-[#0F172A] truncate">
+                                    {localize(item.title)}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busyAction || !isDirty}
+                                  onClick={() => void handleSaveGalleryImage(item)}
                                   className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl transition-colors shrink-0 ${
                                     isDirty
                                       ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-white cursor-pointer shadow-sm'
@@ -3129,9 +3377,9 @@ export function AdminPage() {
                           />
                         </div>
 
-                        <div className="md:col-span-2">
+                        <div className="md:col-span-2 space-y-4">
                           <ImagePickerField
-                            label={t.admin.fields.image}
+                            label={t.admin.fields.productPrimaryImage}
                             value={editingProduct.image}
                             onChange={(next) =>
                               setEditingProduct({...editingProduct, image: next})
@@ -3140,6 +3388,113 @@ export function AdminPage() {
                             language={language}
                             labels={t.admin.imagePicker}
                           />
+
+                          <div className="rounded-2xl border border-slate-200/90 bg-white/60 p-4 sm:p-5 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div>
+                                <p className="text-xs font-bold text-[#0F172A]">
+                                  {t.admin.fields.productGalleryTitle}
+                                </p>
+                                <p className="mt-0.5 text-xs text-[#64748B]">
+                                  {t.admin.fields.productGallerySubtitle}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={
+                                  (editingProduct.galleryImages?.length || 0) >=
+                                  MAX_PRODUCT_GALLERY_IMAGES
+                                }
+                                onClick={() => {
+                                  const currentExtras = editingProduct.galleryImages || [];
+                                  if (currentExtras.length >= MAX_PRODUCT_GALLERY_IMAGES) return;
+                                  const nextPreset =
+                                    PRESET_IMAGE_ASSETS[
+                                      (currentExtras.length + 6) % PRESET_IMAGE_ASSETS.length
+                                    ]?.value || PRESET_IMAGE_ASSETS[2].value;
+                                  setEditingProduct({
+                                    ...editingProduct,
+                                    galleryImages: [...currentExtras, nextPreset],
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-xs"
+                              >
+                                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                                <span>{t.admin.fields.addProductPhoto}</span>
+                              </button>
+                            </div>
+
+                            {(editingProduct.galleryImages || []).length > 0 && (
+                              <div className="space-y-4">
+                                {(editingProduct.galleryImages || []).map((photoUrl, photoIdx) => (
+                                  <div
+                                    key={`product-extra-photo-${photoIdx}`}
+                                    className="rounded-xl border border-slate-200/80 bg-white/80 p-3.5 space-y-3"
+                                  >
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-xs font-semibold text-[#0F172A]">
+                                        {t.admin.fields.extraPhotoLabel} #{photoIdx + 1}
+                                      </span>
+                                      <div className="flex items-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const currentExtras = [
+                                              ...(editingProduct.galleryImages || []),
+                                            ];
+                                            const oldPrimary = editingProduct.image;
+                                            currentExtras[photoIdx] = oldPrimary;
+                                            setEditingProduct({
+                                              ...editingProduct,
+                                              image: photoUrl,
+                                              galleryImages: currentExtras,
+                                            });
+                                          }}
+                                          className="px-2.5 py-1 text-[11px] font-semibold text-[#2563EB] bg-[#EEF3FA] hover:bg-blue-100 rounded-lg cursor-pointer"
+                                        >
+                                          {t.admin.fields.setAsPrimaryPhoto}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const nextExtras = (
+                                              editingProduct.galleryImages || []
+                                            ).filter((_, i) => i !== photoIdx);
+                                            setEditingProduct({
+                                              ...editingProduct,
+                                              galleryImages: nextExtras,
+                                            });
+                                          }}
+                                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
+                                        >
+                                          <Trash2 className="w-3 h-3" aria-hidden="true" />
+                                          <span>{t.admin.fields.removePhoto}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                    <ImagePickerField
+                                      label={`${t.admin.fields.extraPhotoLabel} #${photoIdx + 1}`}
+                                      value={photoUrl}
+                                      onChange={(nextVal) => {
+                                        const nextExtras = [
+                                          ...(editingProduct.galleryImages || []),
+                                        ];
+                                        nextExtras[photoIdx] = nextVal;
+                                        setEditingProduct({
+                                          ...editingProduct,
+                                          galleryImages: nextExtras,
+                                        });
+                                      }}
+                                      maxDimension={900}
+                                      maxChars={120000}
+                                      language={language}
+                                      labels={t.admin.imagePicker}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
 
                         <div>
@@ -3302,6 +3657,11 @@ export function AdminPage() {
                                     <span>{localize(prod.categoryLabel)}</span>
                                     <span>·</span>
                                     <span>{localize(prod.status)}</span>
+                                    <span>·</span>
+                                    <span className="font-mono-tabular">
+                                      {getProductAllImages(prod).length}{' '}
+                                      {t.admin.fields.photoCountSuffix}
+                                    </span>
                                   </div>
                                   <p className="font-display text-base font-bold text-[#0F172A] truncate">
                                     {prod.name}
@@ -3357,6 +3717,639 @@ export function AdminPage() {
                           );
                         })}
                       </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3A: PRODUCT ORDERS */}
+              {activeTab === 'orders' && (
+                <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-6">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200/70 pb-5">
+                    <div>
+                      <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                        {t.admin.ordersTab.title} ({productOrders.length})
+                      </h2>
+                      <p className="mt-1 text-xs sm:text-sm text-[#64748B]">
+                        {t.admin.ordersTab.subtitle}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          {id: 'all', label: t.admin.ordersTab.filterAll},
+                          {id: 'new', label: t.admin.ordersTab.statusLabels.new},
+                          {id: 'contacted', label: t.admin.ordersTab.statusLabels.contacted},
+                          {id: 'in_progress', label: t.admin.ordersTab.statusLabels.in_progress},
+                          {id: 'completed', label: t.admin.ordersTab.statusLabels.completed},
+                          {id: 'archived', label: t.admin.ordersTab.statusLabels.archived},
+                        ] as const
+                      ).map((flt) => (
+                        <button
+                          key={flt.id}
+                          type="button"
+                          onClick={() => setOrderStatusFilter(flt.id)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                            orderStatusFilter === flt.id
+                              ? 'bg-[#0B1428] text-white'
+                              : 'bg-[#F1F5F9] text-[#64748B] hover:text-[#0F172A]'
+                          }`}
+                        >
+                          {flt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const filteredOrders =
+                      orderStatusFilter === 'all'
+                        ? productOrders
+                        : productOrders.filter((item) => item.status === orderStatusFilter);
+
+                    if (filteredOrders.length === 0) {
+                      return (
+                        <div className="rounded-xl bg-[#F1F5F9] border border-slate-200 p-8 text-center text-sm text-[#64748B]">
+                          {t.admin.ordersTab.empty}
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-4">
+                        {filteredOrders.map((ord) => {
+                          const delKey = `ord-${ord.id}`;
+                          const formattedDate = ord.createdAtMillis
+                            ? new Date(ord.createdAtMillis).toLocaleString(
+                                language === 'id' ? 'id-ID' : 'en-US',
+                                {
+                                  dateStyle: 'medium',
+                                  timeStyle: 'short',
+                                }
+                              )
+                            : '-';
+                          const whatsappHref = buildDirectWhatsAppChatUrl(ord.customerWhatsapp);
+                          const mailtoHref = `mailto:${encodeURIComponent(
+                            ord.customerEmail
+                          )}?subject=${encodeURIComponent(
+                            `Re: [${ord.id}] ${ord.productName}`
+                          )}`;
+
+                          return (
+                            <article
+                              key={ord.id}
+                              className="border border-slate-200 rounded-xl p-5 space-y-4 bg-white"
+                            >
+                              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                                <div className="space-y-1.5 min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+                                    <span
+                                      className={`font-semibold px-2 py-0.5 rounded ${
+                                        ord.status === 'new'
+                                          ? 'bg-[#2563EB] text-white'
+                                          : ord.status === 'completed'
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : ord.status === 'in_progress'
+                                          ? 'bg-amber-50 text-amber-800 border border-amber-200'
+                                          : 'bg-[#F1F5F9] text-[#475569]'
+                                      }`}
+                                    >
+                                      {t.admin.ordersTab.statusLabels[ord.status]}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="font-mono-tabular">{ord.id}</span>
+                                    <span>·</span>
+                                    <span>
+                                      {t.admin.ordersTab.orderedAtLabel}: {formattedDate}
+                                    </span>
+                                  </div>
+                                  <h3 className="font-display text-base sm:text-lg font-bold text-[#0F172A] pt-0.5">
+                                    {ord.productName}{' '}
+                                    <span className="text-sm font-mono-tabular font-semibold text-[#2563EB]">
+                                      ({t.admin.ordersTab.quantityLabel}: {ord.quantity})
+                                    </span>
+                                  </h3>
+                                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-[#475569]">
+                                    <span>
+                                      <span className="text-[#64748B]">
+                                        {t.admin.ordersTab.customerLabel}:{' '}
+                                      </span>
+                                      <strong className="text-[#0F172A]">{ord.customerName}</strong>{' '}
+                                      &lt;{ord.customerEmail}&gt;
+                                    </span>
+                                    <span>
+                                      <span className="text-[#64748B]">
+                                        {t.admin.ordersTab.whatsappLabel}:{' '}
+                                      </span>
+                                      <strong className="font-mono-tabular text-[#0F172A]">
+                                        {ord.customerWhatsapp}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <select
+                                    aria-label={t.admin.ordersTab.statusUpdateLabel}
+                                    value={ord.status}
+                                    disabled={busyAction}
+                                    onChange={(e) => {
+                                      const nextStatus = e.target.value as ProductOrderStatus;
+                                      setBusyAction(true);
+                                      void updateProductOrderStatus(ord.id, nextStatus)
+                                        .then(() => notify('success', t.admin.saveSuccess))
+                                        .catch((err) =>
+                                          notify(
+                                            'error',
+                                            err instanceof Error ? err.message : t.admin.actionError
+                                          )
+                                        )
+                                        .finally(() => setBusyAction(false));
+                                    }}
+                                    className="px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563EB]"
+                                  >
+                                    <option value="new">
+                                      {t.admin.ordersTab.statusLabels.new}
+                                    </option>
+                                    <option value="contacted">
+                                      {t.admin.ordersTab.statusLabels.contacted}
+                                    </option>
+                                    <option value="in_progress">
+                                      {t.admin.ordersTab.statusLabels.in_progress}
+                                    </option>
+                                    <option value="completed">
+                                      {t.admin.ordersTab.statusLabels.completed}
+                                    </option>
+                                    <option value="archived">
+                                      {t.admin.ordersTab.statusLabels.archived}
+                                    </option>
+                                  </select>
+
+                                  <a
+                                    href={whatsappHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#0B1428] hover:bg-[#142B4D] rounded-lg transition-colors"
+                                  >
+                                    <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{t.admin.ordersTab.chatWhatsappButton}</span>
+                                  </a>
+
+                                  <a
+                                    href={mailtoHref}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors"
+                                  >
+                                    <Mail className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <span>{t.admin.ordersTab.replyEmailButton}</span>
+                                  </a>
+
+                                  {confirmDeleteKey === delKey ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmDeleteKey(null);
+                                          setBusyAction(true);
+                                          void deleteProductOrder(ord.id)
+                                            .then(() => notify('success', t.admin.deleteSuccess))
+                                            .catch((err) =>
+                                              notify(
+                                                'error',
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : t.admin.actionError
+                                              )
+                                            )
+                                            .finally(() => setBusyAction(false));
+                                        }}
+                                        className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.confirmDeleteButton}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="px-3 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.cancelButton}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteKey(delKey)}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span>{t.admin.deleteButton}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="rounded-lg bg-[#F1F5F9] border border-slate-200 p-4 text-sm text-[#0F172A] whitespace-pre-wrap leading-relaxed">
+                                <p className="text-[11px] font-semibold text-[#64748B] mb-1">
+                                  {t.admin.ordersTab.notesLabel}
+                                </p>
+                                {ord.notes}
+                              </div>
+                            </article>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* TAB 3B: GALLERY */}
+              {activeTab === 'gallery' && (
+                <div className="space-y-6">
+                  {editingGalleryItem ? (
+                    <form
+                      onSubmit={(e) => void handleSaveGalleryItem(e)}
+                      noValidate
+                      className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-6"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                        <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                          {isNewGalleryItem
+                            ? t.admin.galleryTab.addButton
+                            : `${t.admin.editButton}: ${
+                                localize(editingGalleryItem.title) || editingGalleryItem.id
+                              }`}
+                        </h2>
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingGalleryItem(null);
+                              setGalleryErrors({});
+                            }}
+                            className="px-4 py-2 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
+                          >
+                            {t.admin.cancelButton}
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={busyAction}
+                            className="px-5 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            {busyAction ? t.admin.savingButton : t.admin.saveButton}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                        <div>
+                          <label htmlFor="admin-gallery-title-id" className={labelClass}>
+                            {t.admin.galleryTab.titleIdLabel}
+                          </label>
+                          <input
+                            id="admin-gallery-title-id"
+                            type="text"
+                            maxLength={200}
+                            value={editingGalleryItem.title.id}
+                            onChange={(e) => {
+                              setEditingGalleryItem({
+                                ...editingGalleryItem,
+                                title: {...editingGalleryItem.title, id: e.target.value},
+                              });
+                              if (galleryErrors.title) {
+                                setGalleryErrors((prev) => ({...prev, title: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {galleryErrors.title && (
+                            <p className="mt-1 text-xs text-red-600">{galleryErrors.title}</p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-gallery-title-en" className={labelClass}>
+                            {t.admin.galleryTab.titleEnLabel}
+                          </label>
+                          <input
+                            id="admin-gallery-title-en"
+                            type="text"
+                            maxLength={200}
+                            value={editingGalleryItem.title.en}
+                            onChange={(e) =>
+                              setEditingGalleryItem({
+                                ...editingGalleryItem,
+                                title: {...editingGalleryItem.title, en: e.target.value},
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div>
+                          <label htmlFor="admin-gallery-category" className={labelClass}>
+                            {t.admin.galleryTab.categoryLabel}
+                          </label>
+                          <select
+                            id="admin-gallery-category"
+                            value={editingGalleryItem.category}
+                            onChange={(e) => {
+                              const nextCat = e.target.value as GalleryCategory;
+                              setEditingGalleryItem({
+                                ...editingGalleryItem,
+                                category: nextCat,
+                                categoryLabel: {...GALLERY_CATEGORY_MAP[nextCat]},
+                              });
+                            }}
+                            className={inputClass}
+                          >
+                            {(Object.keys(GALLERY_CATEGORY_MAP) as GalleryCategory[]).map((cat) => (
+                              <option key={cat} value={cat}>
+                                {language === 'id'
+                                  ? GALLERY_CATEGORY_MAP[cat].id
+                                  : GALLERY_CATEGORY_MAP[cat].en}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label htmlFor="admin-gallery-date" className={labelClass}>
+                              {t.admin.galleryTab.capturedDateLabel}
+                            </label>
+                            <input
+                              id="admin-gallery-date"
+                              type="text"
+                              maxLength={32}
+                              value={editingGalleryItem.capturedDate}
+                              onChange={(e) => {
+                                setEditingGalleryItem({
+                                  ...editingGalleryItem,
+                                  capturedDate: e.target.value,
+                                });
+                                if (galleryErrors.capturedDate) {
+                                  setGalleryErrors((prev) => ({
+                                    ...prev,
+                                    capturedDate: undefined,
+                                  }));
+                                }
+                              }}
+                              className={inputClass}
+                            />
+                            {galleryErrors.capturedDate && (
+                              <p className="mt-1 text-xs text-red-600">
+                                {galleryErrors.capturedDate}
+                              </p>
+                            )}
+                          </div>
+                          <div>
+                            <label htmlFor="admin-gallery-sort" className={labelClass}>
+                              {t.admin.fields.sortOrder}
+                            </label>
+                            <input
+                              id="admin-gallery-sort"
+                              type="number"
+                              min={0}
+                              max={1000}
+                              value={editingGalleryItem.sortOrder ?? 0}
+                              onChange={(e) =>
+                                setEditingGalleryItem({
+                                  ...editingGalleryItem,
+                                  sortOrder: Number(e.target.value) || 0,
+                                })
+                              }
+                              className={inputClass}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <label htmlFor="admin-gallery-location" className={labelClass}>
+                            {t.admin.galleryTab.locationLabel}
+                          </label>
+                          <input
+                            id="admin-gallery-location"
+                            type="text"
+                            maxLength={160}
+                            value={editingGalleryItem.location}
+                            onChange={(e) => {
+                              setEditingGalleryItem({
+                                ...editingGalleryItem,
+                                location: e.target.value,
+                              });
+                              if (galleryErrors.location) {
+                                setGalleryErrors((prev) => ({...prev, location: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {galleryErrors.location && (
+                            <p className="mt-1 text-xs text-red-600">{galleryErrors.location}</p>
+                          )}
+                        </div>
+
+                        <div className="md:col-span-2">
+                          <ImagePickerField
+                            label={t.admin.fields.image}
+                            value={editingGalleryItem.image}
+                            onChange={(next) => {
+                              setEditingGalleryItem({...editingGalleryItem, image: next});
+                              if (galleryErrors.image) {
+                                setGalleryErrors((prev) => ({...prev, image: undefined}));
+                              }
+                            }}
+                            defaultValue={PRESET_IMAGE_ASSETS[6].value}
+                            language={language}
+                            labels={t.admin.imagePicker}
+                          />
+                          {galleryErrors.image && (
+                            <p className="mt-1 text-xs text-red-600">{galleryErrors.image}</p>
+                          )}
+                        </div>
+
+                        <div>
+                          <label htmlFor="admin-gallery-caption-id" className={labelClass}>
+                            {t.admin.galleryTab.captionIdLabel}
+                          </label>
+                          <textarea
+                            id="admin-gallery-caption-id"
+                            rows={3}
+                            maxLength={600}
+                            value={editingGalleryItem.caption.id}
+                            onChange={(e) => {
+                              setEditingGalleryItem({
+                                ...editingGalleryItem,
+                                caption: {...editingGalleryItem.caption, id: e.target.value},
+                              });
+                              if (galleryErrors.caption) {
+                                setGalleryErrors((prev) => ({...prev, caption: undefined}));
+                              }
+                            }}
+                            className={inputClass}
+                          />
+                          {galleryErrors.caption && (
+                            <p className="mt-1 text-xs text-red-600">{galleryErrors.caption}</p>
+                          )}
+                        </div>
+                        <div>
+                          <label htmlFor="admin-gallery-caption-en" className={labelClass}>
+                            {t.admin.galleryTab.captionEnLabel}
+                          </label>
+                          <textarea
+                            id="admin-gallery-caption-en"
+                            rows={3}
+                            maxLength={600}
+                            value={editingGalleryItem.caption.en}
+                            onChange={(e) =>
+                              setEditingGalleryItem({
+                                ...editingGalleryItem,
+                                caption: {...editingGalleryItem.caption, en: e.target.value},
+                              })
+                            }
+                            className={inputClass}
+                          />
+                        </div>
+
+                        <div className="md:col-span-2 pt-2">
+                          <label className="inline-flex items-center gap-2 text-sm text-[#0F172A] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(editingGalleryItem.featured)}
+                              onChange={(e) =>
+                                setEditingGalleryItem({
+                                  ...editingGalleryItem,
+                                  featured: e.target.checked,
+                                })
+                              }
+                              className="w-4 h-4 rounded border-slate-300 text-[#2563EB]"
+                            />
+                            <span>{t.admin.galleryTab.featuredLabel}</span>
+                          </label>
+                        </div>
+                      </div>
+                    </form>
+                  ) : (
+                    <div className="liquid-glass-light rounded-2xl p-6 sm:p-8 space-y-5">
+                      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/70 pb-4">
+                        <div>
+                          <h2 className="font-display text-xl font-bold text-[#0F172A]">
+                            {t.admin.galleryTab.title} ({gallery.length})
+                          </h2>
+                          <p className="mt-1 text-xs sm:text-sm text-[#64748B] max-w-2xl">
+                            {t.admin.galleryTab.subtitle}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startEditGalleryItem(createEmptyGalleryItem(gallery.length), true)
+                          }
+                          className="inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl cursor-pointer shadow-sm shrink-0"
+                        >
+                          <Plus className="w-4 h-4" aria-hidden="true" />
+                          <span>{t.admin.galleryTab.addButton}</span>
+                        </button>
+                      </div>
+
+                      {gallery.length === 0 ? (
+                        <div className="rounded-xl bg-white/65 border border-slate-200/80 p-6 text-sm text-[#64748B] leading-relaxed">
+                          {t.admin.galleryTab.empty}
+                        </div>
+                      ) : (
+                        <div className="divide-y divide-slate-200/70">
+                          {gallery.map((item) => {
+                            const delKey = `gal-${item.id}`;
+                            return (
+                              <div
+                                key={item.id}
+                                className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                              >
+                                <div className="flex items-center gap-3.5 min-w-0">
+                                  <div className="w-20 h-14 rounded-lg overflow-hidden bg-[#0B1428] shrink-0 border border-slate-200/80">
+                                    <SafeImage
+                                      src={item.image}
+                                      alt={localize(item.imageAlt)}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B] mb-1">
+                                      <span className="font-semibold text-[#2563EB]">
+                                        {item.featured
+                                          ? t.admin.featuredBadge
+                                          : t.admin.notFeaturedLabel}
+                                      </span>
+                                      <span>·</span>
+                                      <span>{localize(item.categoryLabel)}</span>
+                                      <span>·</span>
+                                      <span className="font-mono-tabular">{item.capturedDate}</span>
+                                      <span>·</span>
+                                      <span>{item.location}</span>
+                                    </div>
+                                    <p className="font-display text-base font-bold text-[#0F172A] truncate">
+                                      {localize(item.title)}
+                                    </p>
+                                    <p className="text-xs text-[#64748B] line-clamp-1">
+                                      {localize(item.caption)}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    aria-label={`${t.admin.editButton} ${localize(item.title)}`}
+                                    onClick={() => startEditGalleryItem(item, false)}
+                                    className="px-3 py-1.5 text-xs font-semibold text-[#0F172A] bg-[#F1F5F9] hover:bg-slate-200 rounded-lg cursor-pointer"
+                                  >
+                                    {t.admin.editButton}
+                                  </button>
+                                  {confirmDeleteKey === delKey ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setConfirmDeleteKey(null);
+                                          void deleteGalleryItem(item.id)
+                                            .then(() => notify('success', t.admin.deleteSuccess))
+                                            .catch((err) =>
+                                              notify(
+                                                'error',
+                                                err instanceof Error
+                                                  ? err.message
+                                                  : t.admin.actionError
+                                              )
+                                            );
+                                        }}
+                                        className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.confirmDeleteButton}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteKey(null)}
+                                        className="px-3 py-1.5 text-xs font-semibold text-[#64748B] border border-slate-200 rounded-lg cursor-pointer"
+                                      >
+                                        {t.admin.cancelButton}
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      aria-label={`${t.admin.deleteButton} ${localize(item.title)}`}
+                                      onClick={() => setConfirmDeleteKey(delKey)}
+                                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-red-600 border border-red-200 hover:bg-red-50 rounded-lg cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                      <span>{t.admin.deleteButton}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

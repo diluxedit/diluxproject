@@ -7,10 +7,14 @@ import type {
   Division,
   DivisionIconName,
   FounderAchievementItem,
+  GalleryCategory,
+  GalleryItem,
   Language,
   LocalizedText,
   ProductCategory,
   ProductItem,
+  ProductOrderFormValues,
+  ProductOrderStatus,
   ProjectCategory,
   ProjectItem,
   ServiceIconName,
@@ -21,7 +25,9 @@ import {OFFICIAL_CONTACT} from '../data/contact';
 import {
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_HERO_IMAGE_URL,
+  MAX_PRODUCT_GALLERY_IMAGES,
   sanitizeImageRef,
+  sanitizeImageRefList,
 } from './imageMedia';
 
 export interface SiteHomeSettings {
@@ -283,6 +289,27 @@ export function serializeProductPayload(
   uid: string,
   timestamps: {createdAt: unknown; updatedAt: unknown}
 ) {
+  const primaryImage = sanitizeImageRef(
+    product.image,
+    '/src/assets/images/project_web_platform_1795578912321.jpg'
+  );
+  const candidateExtras = sanitizeImageRefList(
+    product.galleryImages,
+    MAX_PRODUCT_GALLERY_IMAGES
+  ).filter((img) => img !== primaryImage);
+
+  // Guard Firestore 1 MiB document size ceiling when multiple raster uploads are attached
+  const maxTotalImageChars = 850000;
+  let runningChars = primaryImage.length;
+  const boundedGalleryImages: string[] = [];
+  for (const img of candidateExtras) {
+    if (runningChars + img.length > maxTotalImageChars) {
+      continue;
+    }
+    runningChars += img.length;
+    boundedGalleryImages.push(img);
+  }
+
   return {
     slug: sanitizeSlug(product.slug, 'product-item'),
     isDemo: Boolean(product.isDemo),
@@ -293,7 +320,8 @@ export function serializeProductPayload(
     categoryLabelEn: clampStr(product.categoryLabel.en, 80),
     statusId: clampStr(product.status.id, 80),
     statusEn: clampStr(product.status.en, 80),
-    image: sanitizeImageRef(product.image, '/src/assets/images/project_web_platform_1795578912321.jpg'),
+    image: primaryImage,
+    galleryImages: boundedGalleryImages,
     imageAltId: clampStr(product.imageAlt.id, 240),
     imageAltEn: clampStr(product.imageAlt.en, 240),
     shortDescriptionId: clampStr(product.shortDescription.id, 600),
@@ -426,6 +454,39 @@ export function serializeContactMessagePayload(
     message: clampStr(input.message, 4000),
     language: language === 'en' ? 'en' : 'id',
     sourcePath: clampStr(sourcePath, 120, '/contact'),
+    status,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+}
+
+export function generateProductOrderId(): string {
+  const ts = Date.now().toString(36);
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `ord-${ts}-${rand}`;
+}
+
+export function serializeProductOrderPayload(
+  product: Pick<ProductItem, 'id' | 'slug' | 'name'>,
+  values: ProductOrderFormValues,
+  language: Language,
+  status: ProductOrderStatus,
+  timestamps: {createdAt: unknown; updatedAt: unknown}
+) {
+  const safeQuantity = Math.max(
+    1,
+    Math.min(1000, Math.round(Number(values.quantity) || 1))
+  );
+  return {
+    productId: sanitizeSlug(product.id || product.slug, 'product-item'),
+    productSlug: sanitizeSlug(product.slug || product.id, 'product-item'),
+    productName: clampStr(product.name, 160, 'DILUX Product'),
+    customerName: clampStr(values.customerName, 120),
+    customerEmail: clampStr(values.customerEmail, 200),
+    customerWhatsapp: clampStr(values.customerWhatsapp, 40),
+    quantity: safeQuantity,
+    notes: clampStr(values.notes, 2000),
+    language: language === 'en' ? 'en' : 'id',
     status,
     createdAt: timestamps.createdAt,
     updatedAt: timestamps.updatedAt,
@@ -611,4 +672,107 @@ export function serializeArticleCategoryPayload(
     updatedAt: timestamps.updatedAt,
   };
 }
+
+export const GALLERY_CATEGORY_MAP: Record<GalleryCategory, LocalizedText> = {
+  'Activities & Team': {id: 'Aktivitas & Tim', en: 'Activities & Team'},
+  'Infrastructure & Lab': {id: 'Infrastruktur & Lab', en: 'Infrastructure & Lab'},
+  'Products & UI': {id: 'Produk & UI', en: 'Products & UI'},
+  'Creative Works': {id: 'Karya Kreatif', en: 'Creative Works'},
+  'Events & Milestones': {id: 'Acara & Pencapaian', en: 'Events & Milestones'},
+};
+
+export type GalleryValidationErrors = Partial<
+  Record<'title' | 'caption' | 'capturedDate' | 'location' | 'image', string>
+>;
+
+export function validateGalleryItem(
+  item: GalleryItem,
+  lang: Language
+): {isValid: boolean; errors: GalleryValidationErrors} {
+  const errors: GalleryValidationErrors = {};
+  const titleId = item.title.id.trim();
+  const titleEn = item.title.en.trim();
+  const captionId = item.caption.id.trim();
+  const captionEn = item.caption.en.trim();
+  const capturedDate = item.capturedDate.trim();
+  const location = item.location.trim();
+  const image = item.image.trim();
+
+  if (Math.max(titleId.length, titleEn.length) < 2) {
+    errors.title =
+      lang === 'id'
+        ? 'Judul foto minimal 2 karakter.'
+        : 'Photo title must be at least 2 characters.';
+  }
+
+  if (Math.max(captionId.length, captionEn.length) < 4) {
+    errors.caption =
+      lang === 'id'
+        ? 'Keterangan foto minimal 4 karakter.'
+        : 'Photo caption must be at least 4 characters.';
+  }
+
+  if (capturedDate.length < 4 || capturedDate.length > 32) {
+    errors.capturedDate =
+      lang === 'id'
+        ? 'Tanggal atau tahun harus 4–32 karakter (mis. 2026-11).'
+        : 'Date or year must be 4–32 characters.';
+  }
+
+  if (location.length < 2 || location.length > 160) {
+    errors.location =
+      lang === 'id'
+        ? 'Lokasi atau kredit foto harus 2–160 karakter.'
+        : 'Location or credit must be 2–160 characters.';
+  }
+
+  if (!image) {
+    errors.image =
+      lang === 'id' ? 'Pilih atau unggah foto terlebih dahulu.' : 'Please select or upload a photo.';
+  }
+
+  return {
+    isValid: Object.keys(errors).length === 0,
+    errors,
+  };
+}
+
+export function serializeGalleryPayload(
+  item: GalleryItem,
+  uid: string,
+  timestamps: {createdAt: unknown; updatedAt: unknown}
+) {
+  const primaryTitle = item.title.id.trim() || item.title.en.trim();
+  const secondaryTitle = item.title.en.trim() || item.title.id.trim();
+  const primaryCaption = item.caption.id.trim() || item.caption.en.trim();
+  const secondaryCaption = item.caption.en.trim() || item.caption.id.trim();
+  const category = item.category in GALLERY_CATEGORY_MAP ? item.category : 'Activities & Team';
+  const mappedLabel = GALLERY_CATEGORY_MAP[category];
+  const primaryAlt = item.imageAlt.id.trim() || primaryTitle;
+  const secondaryAlt = item.imageAlt.en.trim() || secondaryTitle || primaryAlt;
+
+  return {
+    titleId: clampStr(primaryTitle, 200),
+    titleEn: clampStr(secondaryTitle, 200),
+    captionId: clampStr(primaryCaption, 600),
+    captionEn: clampStr(secondaryCaption, 600),
+    category,
+    categoryLabelId: clampStr(item.categoryLabel.id || mappedLabel.id, 80, mappedLabel.id),
+    categoryLabelEn: clampStr(item.categoryLabel.en || mappedLabel.en, 80, mappedLabel.en),
+    capturedDate: clampStr(item.capturedDate, 32, '2026'),
+    location: clampStr(item.location, 160, 'DILUX GROUP Studio'),
+    image: sanitizeImageRef(
+      item.image,
+      '/src/assets/images/gallery_software_studio_1796540416441.jpg'
+    ),
+    imageAltId: clampStr(primaryAlt, 240),
+    imageAltEn: clampStr(secondaryAlt, 240),
+    featured: Boolean(item.featured),
+    sortOrder: Math.max(0, Math.min(1000, Number(item.sortOrder ?? 0))),
+    updatedBy: uid,
+    createdAt: timestamps.createdAt,
+    updatedAt: timestamps.updatedAt,
+  };
+}
+
 

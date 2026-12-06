@@ -11,8 +11,11 @@ import {
   serializeArticleCategoryPayload,
   serializeArticlePayload,
   serializeFounderAchievementPayload,
+  serializeGalleryPayload,
   generateContactMessageId,
   serializeContactMessagePayload,
+  generateProductOrderId,
+  serializeProductOrderPayload,
 } from './src/utils/cmsPayloads';
 import {
   DEFAULT_BRAND_LOGO_URL,
@@ -23,6 +26,7 @@ import {
 import {PROJECTS} from './src/data/projects';
 import {PRODUCTS} from './src/data/products';
 import {ARTICLES} from './src/data/articles';
+import {GALLERY_ITEMS} from './src/data/gallery';
 
 const mockTimestamps = {createdAt: 'SERVER_TIME', updatedAt: 'SERVER_TIME'};
 
@@ -98,11 +102,24 @@ test('serializeProjectPayload enforces max field lengths and bounded arrays', ()
   assert.equal(payload.updatedBy, 'admin-uid-1');
 });
 
-test('serializeProductPayload enforces capabilities bounds and valid keys', () => {
+test('serializeProductPayload enforces capabilities bounds, galleryImages safety/caps, and exact schema keys', () => {
+  const largeBase64Chunk = `data:image/webp;base64,${'A'.repeat(220000)}`;
   const payload = serializeProductPayload(
     {
       ...PRODUCTS[0],
       featured: true,
+      image: '/src/assets/images/project_web_platform_1795578912321.jpg',
+      galleryImages: [
+        '/src/assets/images/project_web_platform_1795578912321.jpg', // duplicate of primary should be dropped
+        'javascript:alert(1)', // unsafe URI should be dropped
+        '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+        largeBase64Chunk,
+        'https://cdn.diluxgroup.my.id/extra-2.webp',
+        'https://cdn.diluxgroup.my.id/extra-3.webp',
+        'https://cdn.diluxgroup.my.id/extra-4.webp',
+        'https://cdn.diluxgroup.my.id/extra-5.webp',
+        'https://cdn.diluxgroup.my.id/extra-6-over-cap.webp',
+      ],
       capabilities: {
         id: Array.from({length: 20}, (_, i) => `Cap ID ${i}`),
         en: Array.from({length: 20}, (_, i) => `Cap EN ${i}`),
@@ -115,6 +132,53 @@ test('serializeProductPayload enforces capabilities bounds and valid keys', () =
   assert.equal(payload.capabilitiesId.length, 12);
   assert.equal(payload.capabilitiesEn.length, 12);
   assert.equal(payload.featured, true);
+  assert.ok(payload.galleryImages.length <= 5);
+  assert.equal(payload.galleryImages.includes(payload.image), false);
+  assert.equal(payload.galleryImages.includes('javascript:alert(1)'), false);
+  assert.deepEqual(Object.keys(payload).sort(), [
+    'capabilitiesEn',
+    'capabilitiesId',
+    'category',
+    'categoryLabelEn',
+    'categoryLabelId',
+    'createdAt',
+    'featured',
+    'fullDescriptionEn',
+    'fullDescriptionId',
+    'galleryImages',
+    'image',
+    'imageAltEn',
+    'imageAltId',
+    'isDemo',
+    'name',
+    'shortDescriptionEn',
+    'shortDescriptionId',
+    'slug',
+    'sortOrder',
+    'statusEn',
+    'statusId',
+    'updatedAt',
+    'updatedBy',
+  ]);
+
+  const ceilingPayload = serializeProductPayload(
+    {
+      ...PRODUCTS[0],
+      image: largeBase64Chunk,
+      galleryImages: [
+        `data:image/webp;base64,${'B'.repeat(220000)}`,
+        `data:image/webp;base64,${'C'.repeat(220000)}`,
+        `data:image/webp;base64,${'D'.repeat(220000)}`,
+        `data:image/webp;base64,${'E'.repeat(220000)}`,
+      ],
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+  const totalImageChars =
+    ceilingPayload.image.length +
+    ceilingPayload.galleryImages.reduce((sum, img) => sum + img.length, 0);
+  assert.ok(totalImageChars <= 850000);
 });
 
 test('serializeArticlePayload clamps readingMinutes, body size, and supports custom categories while blocking All', () => {
@@ -305,4 +369,103 @@ test('serializeArticleCategoryPayload enforces firestore.rules schema keys, leng
   assert.equal(customPayload.sortOrder, 1000);
   assert.equal(customPayload.updatedBy, 'admin-uid-1');
 });
+
+test('serializeGalleryPayload enforces firestore.rules schema keys, field clamping, image safety, and sortOrder', () => {
+  const payload = serializeGalleryPayload(
+    {
+      ...GALLERY_ITEMS[0],
+      title: {id: 'J'.repeat(250), en: 'T'.repeat(250)},
+      caption: {id: 'K'.repeat(700), en: 'C'.repeat(700)},
+      location: 'L'.repeat(200),
+      image: 'javascript:alert(1)',
+      featured: true,
+      sortOrder: 4096,
+    },
+    'admin-uid-1',
+    mockTimestamps
+  );
+
+  assert.equal(payload.titleId.length, 200);
+  assert.equal(payload.titleEn.length, 200);
+  assert.equal(payload.captionId.length, 600);
+  assert.equal(payload.captionEn.length, 600);
+  assert.equal(payload.location.length, 160);
+  assert.equal(payload.image, '/src/assets/images/gallery_software_studio_1796540416441.jpg');
+  assert.equal(payload.featured, true);
+  assert.equal(payload.sortOrder, 1000);
+  assert.equal(payload.updatedBy, 'admin-uid-1');
+  assert.deepEqual(Object.keys(payload).sort(), [
+    'captionEn',
+    'captionId',
+    'capturedDate',
+    'category',
+    'categoryLabelEn',
+    'categoryLabelId',
+    'createdAt',
+    'featured',
+    'image',
+    'imageAltEn',
+    'imageAltId',
+    'location',
+    'sortOrder',
+    'titleEn',
+    'titleId',
+    'updatedAt',
+    'updatedBy',
+  ]);
+});
+
+test('generateProductOrderId generates valid Firestore document IDs', () => {
+  const id = generateProductOrderId();
+  assert.equal(ID_PATTERN.test(id), true);
+  assert.ok(id.startsWith('ord-'));
+  assert.ok(id.length <= 128);
+});
+
+test('serializeProductOrderPayload clamps fields and matches firestore.rules isValidProductOrder schema', () => {
+  const payload = serializeProductOrderPayload(
+    {
+      id: 'dilux-erp-id',
+      slug: '../bad/slug',
+      name: 'N'.repeat(200),
+    },
+    {
+      customerName: 'Budi '.repeat(40),
+      customerEmail: 'budi@diluxgroup.my.id',
+      customerWhatsapp: '0812-3456-7890-9999'.repeat(4),
+      quantity: 5000,
+      notes: 'Kebutuhan '.repeat(300),
+    },
+    'id',
+    'new',
+    mockTimestamps
+  );
+
+  assert.equal(ID_PATTERN.test(payload.productId), true);
+  assert.equal(ID_PATTERN.test(payload.productSlug), true);
+  assert.equal(payload.productName.length, 160);
+  assert.ok(payload.customerName.length <= 120);
+  assert.ok(payload.customerEmail.length <= 200);
+  assert.ok(payload.customerWhatsapp.length <= 40);
+  assert.equal(payload.quantity, 1000);
+  assert.ok(payload.notes.length <= 2000);
+  assert.equal(payload.language, 'id');
+  assert.equal(payload.status, 'new');
+  assert.deepEqual(Object.keys(payload).sort(), [
+    'createdAt',
+    'customerEmail',
+    'customerName',
+    'customerWhatsapp',
+    'language',
+    'notes',
+    'productId',
+    'productName',
+    'productSlug',
+    'quantity',
+    'status',
+    'updatedAt',
+  ]);
+});
+
+
 

@@ -21,6 +21,7 @@ import {
 import React, {createContext, useContext, useEffect, useMemo, useState} from 'react';
 import {ARTICLES as SEED_ARTICLES} from '../data/articles';
 import {DIVISIONS as SEED_DIVISIONS} from '../data/divisions';
+import {GALLERY_ITEMS as SEED_GALLERY_ITEMS} from '../data/gallery';
 import {PRODUCTS as SEED_PRODUCTS} from '../data/products';
 import {PROJECTS as SEED_PROJECTS} from '../data/projects';
 import {SERVICES as SEED_SERVICES} from '../data/services';
@@ -36,19 +37,26 @@ import type {
   Division,
   DivisionId,
   FounderAchievementItem,
+  GalleryCategory,
+  GalleryItem,
   Language,
   ProductItem,
+  ProductOrderFormValues,
+  ProductOrderItem,
+  ProductOrderStatus,
   ProjectItem,
   ServiceItem,
 } from '../types';
 import {
   DEFAULT_ARTICLE_CATEGORIES,
   DEFAULT_SITE_CONTACT_SETTINGS,
+  GALLERY_CATEGORY_MAP,
   ID_PATTERN,
   type SiteContactSettings,
   type SiteHomeSettings,
   clampStr,
   generateContactMessageId,
+  generateProductOrderId,
   normalizeTikTokUrl,
   normalizeWhatsAppUrl,
   sanitizeEmailAddress,
@@ -58,6 +66,8 @@ import {
   serializeContactMessagePayload,
   serializeDivisionPayload,
   serializeFounderAchievementPayload,
+  serializeGalleryPayload,
+  serializeProductOrderPayload,
   serializeProductPayload,
   serializeProjectPayload,
   serializeServicePayload,
@@ -68,7 +78,9 @@ import {
 import {
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_HERO_IMAGE_URL,
+  MAX_PRODUCT_GALLERY_IMAGES,
   sanitizeImageRef,
+  sanitizeImageRefList,
 } from '../utils/imageMedia';
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'ramdanitomi6@gmail.com';
@@ -122,8 +134,10 @@ interface FirebaseContextValue {
   articles: ArticleItem[];
   articleCategories: ArticleCategoryItem[];
   founderAchievements: FounderAchievementItem[];
+  gallery: GalleryItem[];
   admins: AdminRecord[];
   contactMessages: ContactMessageItem[];
+  productOrders: ProductOrderItem[];
   firestoreSyncedCounts: {
     siteSettings: number;
     siteContactSettings: number;
@@ -134,6 +148,7 @@ interface FirebaseContextValue {
     articles: number;
     articleCategories: number;
     founderAchievements: number;
+    gallery: number;
   };
   seedInitialDataToFirestore: () => Promise<void>;
   saveHomeSettings: (settings: SiteHomeSettings) => Promise<void>;
@@ -152,6 +167,8 @@ interface FirebaseContextValue {
   resetArticleCategoriesToDefault: () => Promise<void>;
   saveFounderAchievement: (item: FounderAchievementItem, isNew?: boolean) => Promise<void>;
   deleteFounderAchievement: (id: string) => Promise<void>;
+  saveGalleryItem: (item: GalleryItem, isNew?: boolean) => Promise<void>;
+  deleteGalleryItem: (id: string) => Promise<void>;
   addAdminUser: (uid: string, email: string, label: string) => Promise<void>;
   removeAdminUser: (uid: string) => Promise<void>;
   submitContactMessage: (
@@ -161,6 +178,13 @@ interface FirebaseContextValue {
   ) => Promise<string>;
   updateContactMessageStatus: (id: string, status: ContactMessageStatus) => Promise<void>;
   deleteContactMessage: (id: string) => Promise<void>;
+  submitProductOrder: (
+    product: Pick<ProductItem, 'id' | 'slug' | 'name'>,
+    values: ProductOrderFormValues,
+    language: Language
+  ) => Promise<string>;
+  updateProductOrderStatus: (id: string, status: ProductOrderStatus) => Promise<void>;
+  deleteProductOrder: (id: string) => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | undefined>(undefined);
@@ -211,8 +235,10 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
   const [dbArticles, setDbArticles] = useState<ArticleItem[]>([]);
   const [dbArticleCategories, setDbArticleCategories] = useState<ArticleCategoryItem[]>([]);
   const [dbFounderAchievements, setDbFounderAchievements] = useState<FounderAchievementItem[]>([]);
+  const [dbGalleryItems, setDbGalleryItems] = useState<GalleryItem[]>([]);
   const [admins, setAdmins] = useState<AdminRecord[]>([]);
   const [contactMessages, setContactMessages] = useState<ContactMessageItem[]>([]);
+  const [productOrders, setProductOrders] = useState<ProductOrderItem[]>([]);
 
   // Handle Google redirect result if returning from signInWithRedirect
   useEffect(() => {
@@ -381,6 +407,10 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       (snap) => {
         const list: ProductItem[] = snap.docs.map((item) => {
           const d = item.data();
+          const legacyFallbackExtras =
+            d.galleryImages === undefined
+              ? SEED_PRODUCTS.find((p) => p.id === item.id || p.slug === d.slug)?.galleryImages
+              : d.galleryImages;
           return {
             id: item.id,
             slug: d.slug,
@@ -392,6 +422,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
             categoryLabel: {id: d.categoryLabelId, en: d.categoryLabelEn},
             status: {id: d.statusId, en: d.statusEn},
             image: d.image,
+            galleryImages: sanitizeImageRefList(legacyFallbackExtras, MAX_PRODUCT_GALLERY_IMAGES),
             imageAlt: {id: d.imageAltId, en: d.imageAltEn},
             shortDescription: {id: d.shortDescriptionId, en: d.shortDescriptionEn},
             fullDescription: {id: d.fullDescriptionId, en: d.fullDescriptionEn},
@@ -531,6 +562,45 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'founderAchievements')
     );
 
+    const unsubGallery = onSnapshot(
+      collection(db, 'gallery'),
+      (snap) => {
+        const list: GalleryItem[] = snap.docs.map((item) => {
+          const d = item.data();
+          const category =
+            typeof d.category === 'string' && d.category in GALLERY_CATEGORY_MAP
+              ? (d.category as GalleryCategory)
+              : 'Activities & Team';
+          const mappedLabel = GALLERY_CATEGORY_MAP[category];
+          return {
+            id: item.id,
+            title: {id: String(d.titleId || ''), en: String(d.titleEn || '')},
+            caption: {id: String(d.captionId || ''), en: String(d.captionEn || '')},
+            category,
+            categoryLabel: {
+              id: String(d.categoryLabelId || mappedLabel.id),
+              en: String(d.categoryLabelEn || mappedLabel.en),
+            },
+            capturedDate: String(d.capturedDate || '2026'),
+            location: String(d.location || 'DILUX GROUP Studio'),
+            image: sanitizeImageRef(
+              String(d.image || ''),
+              '/src/assets/images/gallery_software_studio_1796540416441.jpg'
+            ),
+            imageAlt: {
+              id: String(d.imageAltId || d.titleId || 'Foto DILUX GROUP'),
+              en: String(d.imageAltEn || d.titleEn || 'DILUX GROUP photo'),
+            },
+            featured: Boolean(d.featured),
+            sortOrder: d.sortOrder ?? 0,
+          };
+        });
+        list.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+        setDbGalleryItems(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'gallery')
+    );
+
     return () => {
       unsubHome();
       unsubContactSettings();
@@ -541,6 +611,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       unsubArticles();
       unsubArticleCategories();
       unsubFounderAchievements();
+      unsubGallery();
     };
   }, [authReady]);
 
@@ -549,6 +620,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
     if (!authReady || !user || !isAdmin) {
       setAdmins([]);
       setContactMessages([]);
+      setProductOrders([]);
       return;
     }
 
@@ -596,9 +668,39 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       (error) => handleFirestoreError(error, OperationType.LIST, 'contactMessages')
     );
 
+    const unsubOrders = onSnapshot(
+      collection(db, 'productOrders'),
+      (snap) => {
+        const list: ProductOrderItem[] = snap.docs.map((item) => {
+          const d = item.data();
+          const createdTs = d.createdAt as {toMillis?: () => number} | undefined;
+          const updatedTs = d.updatedAt as {toMillis?: () => number} | undefined;
+          return {
+            id: item.id,
+            productId: String(d.productId || ''),
+            productSlug: String(d.productSlug || ''),
+            productName: String(d.productName || ''),
+            customerName: String(d.customerName || ''),
+            customerEmail: String(d.customerEmail || ''),
+            customerWhatsapp: String(d.customerWhatsapp || ''),
+            quantity: typeof d.quantity === 'number' ? d.quantity : 1,
+            notes: String(d.notes || ''),
+            language: d.language === 'en' ? 'en' : 'id',
+            status: (d.status as ProductOrderStatus) || 'new',
+            createdAtMillis: createdTs?.toMillis ? createdTs.toMillis() : 0,
+            updatedAtMillis: updatedTs?.toMillis ? updatedTs.toMillis() : 0,
+          };
+        });
+        list.sort((a, b) => b.createdAtMillis - a.createdAtMillis);
+        setProductOrders(list);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'productOrders')
+    );
+
     return () => {
       unsubAdmins();
       unsubMessages();
+      unsubOrders();
     };
   }, [authReady, user, isAdmin]);
 
@@ -719,6 +821,19 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
         batch.set(
           doc(db, 'articleCategories', cat.id),
           serializeArticleCategoryPayload(cat, uid, {createdAt: now, updatedAt: now})
+        );
+      });
+    }
+
+    if (dbGalleryItems.length === 0) {
+      SEED_GALLERY_ITEMS.forEach((item, idx) => {
+        batch.set(
+          doc(db, 'gallery', item.id),
+          serializeGalleryPayload(
+            {...item, featured: item.featured ?? idx < 4, sortOrder: item.sortOrder ?? idx},
+            uid,
+            {createdAt: now, updatedAt: now}
+          )
         );
       });
     }
@@ -879,19 +994,25 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
     const isAll = item.id === 'all' || item.key === 'All';
     const rawBase = item.id || item.label.id || item.label.en || item.key;
     const baseId = isAll ? 'all' : sanitizeSlug(rawBase, `kategori-${Date.now()}`);
-    const existingIds = new Set(
-      (dbArticleCategories.length > 0 ? dbArticleCategories : DEFAULT_ARTICLE_CATEGORIES).map(
-        (cat) => cat.id
-      )
-    );
-    const id =
-      isNew && !isAll && existingIds.has(baseId)
-        ? `${baseId}-${Date.now().toString().slice(-4)}`.slice(0, 100)
-        : baseId;
+    const existingList =
+      dbArticleCategories.length > 0 ? dbArticleCategories : DEFAULT_ARTICLE_CATEGORIES;
+    const existingIds = new Set(existingList.map((cat) => cat.id));
+    const existingKeys = new Set(existingList.map((cat) => cat.key));
+    const hasCollision =
+      isNew && !isAll && (existingIds.has(baseId) || existingKeys.has(item.key || baseId));
+    const id = hasCollision
+      ? `${baseId}-${Date.now().toString().slice(-4)}`.slice(0, 100)
+      : baseId;
     const normalizedItem: ArticleCategoryItem = {
       ...item,
       id,
-      key: isAll ? 'All' : item.key && item.key !== 'All' ? item.key : id,
+      key: isAll
+        ? 'All'
+        : hasCollision
+          ? id
+          : item.key && item.key !== 'All'
+            ? item.key
+            : id,
     };
 
     if (dbArticleCategories.length === 0) {
@@ -965,24 +1086,31 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
 
   const resetArticleCategoriesToDefault = async () => {
     const uid = requireAdminUid();
-    const batch = writeBatch(db);
-    const now = serverTimestamp();
-    const defaultIds = new Set(DEFAULT_ARTICLE_CATEGORIES.map((cat) => cat.id));
-
-    dbArticleCategories.forEach((cat) => {
-      if (!defaultIds.has(cat.id) && cat.id !== 'all') {
-        batch.delete(doc(db, 'articleCategories', cat.id));
-      }
-    });
-
-    DEFAULT_ARTICLE_CATEGORIES.forEach((cat) => {
-      batch.set(
-        doc(db, 'articleCategories', cat.id),
-        serializeArticleCategoryPayload(cat, uid, {createdAt: now, updatedAt: now})
-      );
-    });
-
     try {
+      const existingSnaps = await Promise.all(
+        DEFAULT_ARTICLE_CATEGORIES.map((cat) => getDoc(doc(db, 'articleCategories', cat.id)))
+      );
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+      const defaultIds = new Set(DEFAULT_ARTICLE_CATEGORIES.map((cat) => cat.id));
+
+      dbArticleCategories.forEach((cat) => {
+        if (!defaultIds.has(cat.id) && cat.id !== 'all') {
+          batch.delete(doc(db, 'articleCategories', cat.id));
+        }
+      });
+
+      DEFAULT_ARTICLE_CATEGORIES.forEach((cat, idx) => {
+        const existingSnap = existingSnaps[idx];
+        const timestamps = existingSnap.exists()
+          ? {createdAt: existingSnap.data().createdAt, updatedAt: now}
+          : {createdAt: now, updatedAt: now};
+        batch.set(
+          doc(db, 'articleCategories', cat.id),
+          serializeArticleCategoryPayload(cat, uid, timestamps)
+        );
+      });
+
       await batch.commit();
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'articleCategories/reset');
@@ -1014,6 +1142,31 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       await deleteDoc(doc(db, 'founderAchievements', id));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, `founderAchievements/${id}`);
+    }
+  };
+
+  const saveGalleryItem = async (item: GalleryItem, isNew = false) => {
+    const uid = requireAdminUid();
+    const id = sanitizeSlug(item.id || item.title.id || item.title.en, `galeri-${Date.now()}`);
+    const docRef = doc(db, 'gallery', id);
+    try {
+      const existingSnap = isNew ? null : await getDoc(docRef);
+      const timestamps =
+        existingSnap && existingSnap.exists()
+          ? {createdAt: existingSnap.data().createdAt, updatedAt: serverTimestamp()}
+          : {createdAt: serverTimestamp(), updatedAt: serverTimestamp()};
+      await setDoc(docRef, serializeGalleryPayload({...item, id}, uid, timestamps));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, `gallery/${id}`);
+    }
+  };
+
+  const deleteGalleryItem = async (id: string) => {
+    requireAdminUid();
+    try {
+      await deleteDoc(doc(db, 'gallery', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `gallery/${id}`);
     }
   };
 
@@ -1086,6 +1239,46 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
     }
   };
 
+  const submitProductOrder = async (
+    product: Pick<ProductItem, 'id' | 'slug' | 'name'>,
+    values: ProductOrderFormValues,
+    language: Language
+  ): Promise<string> => {
+    const id = generateProductOrderId();
+    const now = serverTimestamp();
+    const payload = serializeProductOrderPayload(product, values, language, 'new', {
+      createdAt: now,
+      updatedAt: now,
+    });
+    try {
+      await setDoc(doc(db, 'productOrders', id), payload);
+      return id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `productOrders/${id}`);
+    }
+  };
+
+  const updateProductOrderStatus = async (id: string, status: ProductOrderStatus) => {
+    requireAdminUid();
+    try {
+      await updateDoc(doc(db, 'productOrders', id), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `productOrders/${id}`);
+    }
+  };
+
+  const deleteProductOrder = async (id: string) => {
+    requireAdminUid();
+    try {
+      await deleteDoc(doc(db, 'productOrders', id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `productOrders/${id}`);
+    }
+  };
+
   const effectiveDivisions = dbDivisions.length > 0 ? dbDivisions : SEED_DIVISIONS;
   const effectiveServices =
     dbServices.length > 0
@@ -1103,6 +1296,10 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
     dbArticles.length > 0
       ? dbArticles
       : SEED_ARTICLES.map((a, i) => ({...a, featured: i < 3, sortOrder: i}));
+  const effectiveGallery =
+    dbGalleryItems.length > 0
+      ? dbGalleryItems
+      : SEED_GALLERY_ITEMS.map((g, i) => ({...g, sortOrder: g.sortOrder ?? i}));
 
   const effectiveArticleCategories = useMemo<ArticleCategoryItem[]>(() => {
     if (dbArticleCategories.length === 0) {
@@ -1146,8 +1343,10 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       articles: effectiveArticles,
       articleCategories: effectiveArticleCategories,
       founderAchievements: dbFounderAchievements,
+      gallery: effectiveGallery,
       admins,
       contactMessages,
+      productOrders,
       firestoreSyncedCounts: {
         siteSettings: dbHomeSettings ? 1 : 0,
         siteContactSettings: dbContactSettings ? 1 : 0,
@@ -1158,6 +1357,7 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
         articles: dbArticles.length,
         articleCategories: dbArticleCategories.length,
         founderAchievements: dbFounderAchievements.length,
+        gallery: dbGalleryItems.length,
       },
       seedInitialDataToFirestore,
       saveHomeSettings,
@@ -1176,11 +1376,16 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       resetArticleCategoriesToDefault,
       saveFounderAchievement,
       deleteFounderAchievement,
+      saveGalleryItem,
+      deleteGalleryItem,
       addAdminUser,
       removeAdminUser,
       submitContactMessage,
       updateContactMessageStatus,
       deleteContactMessage,
+      submitProductOrder,
+      updateProductOrderStatus,
+      deleteProductOrder,
     }),
     [
       user,
@@ -1197,14 +1402,17 @@ export function FirebaseProvider({children}: {children: React.ReactNode}) {
       effectiveArticles,
       effectiveArticleCategories,
       dbFounderAchievements,
+      effectiveGallery,
       admins,
       contactMessages,
+      productOrders,
       dbDivisions.length,
       dbServices.length,
       dbProducts.length,
       dbProjects.length,
       dbArticles.length,
       dbArticleCategories.length,
+      dbGalleryItems.length,
     ]
   );
 

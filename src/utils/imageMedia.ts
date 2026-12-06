@@ -47,6 +47,31 @@ export const PRESET_IMAGE_ASSETS: PresetImageAsset[] = [
     labelId: 'Sampul Editorial & Rekayasa',
     labelEn: 'Engineering & Editorial Cover',
   },
+  {
+    value: '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+    labelId: 'Galeri: Studio Rekayasa Perangkat Lunak',
+    labelEn: 'Gallery: Software Engineering Studio',
+  },
+  {
+    value: '/src/assets/images/gallery_network_rack_1796540417052.jpg',
+    labelId: 'Galeri: Rak Server & Fiber Optik',
+    labelEn: 'Gallery: Server Rack & Fiber Optics',
+  },
+  {
+    value: '/src/assets/images/gallery_creative_workshop_1796540417100.jpg',
+    labelId: 'Galeri: Lokakarya Kolaborasi Tim & UI/UX',
+    labelEn: 'Gallery: Team & UI/UX Collaboration Workshop',
+  },
+  {
+    value: '/src/assets/images/gallery_hardware_iot_1796540418040.jpg',
+    labelId: 'Galeri: Purwarupa Hardware & IoT',
+    labelEn: 'Gallery: Hardware & IoT Prototype',
+  },
+  {
+    value: '/src/assets/images/gallery_digital_showcase_1796540420000.jpg',
+    labelId: 'Galeri: Presentasi & Ekspose Teknologi',
+    labelEn: 'Gallery: Technology Showcase Stage',
+  },
 ];
 
 export function isSafeImageRef(value: string): boolean {
@@ -67,12 +92,54 @@ export function isSafeImageRef(value: string): boolean {
   );
 }
 
+export const MAX_PRODUCT_GALLERY_IMAGES = 5;
+
 export function sanitizeImageRef(value: string | undefined | null, fallback: string): string {
   const trimmed = typeof value === 'string' ? value.trim() : '';
   if (isSafeImageRef(trimmed)) {
     return trimmed;
   }
   return fallback;
+}
+
+export function sanitizeImageRefList(
+  items: unknown,
+  maxItems: number = MAX_PRODUCT_GALLERY_IMAGES
+): string[] {
+  if (!Array.isArray(items)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of items) {
+    if (typeof item !== 'string') {
+      continue;
+    }
+    const trimmed = item.trim();
+    if (!trimmed || !isSafeImageRef(trimmed) || seen.has(trimmed)) {
+      continue;
+    }
+    seen.add(trimmed);
+    result.push(trimmed);
+    if (result.length >= maxItems) {
+      break;
+    }
+  }
+  return result;
+}
+
+export function getProductAllImages(product: {
+  image: string;
+  galleryImages?: string[];
+}): string[] {
+  const primary = sanitizeImageRef(
+    product.image,
+    '/src/assets/images/project_web_platform_1795578912321.jpg'
+  );
+  const extras = sanitizeImageRefList(product.galleryImages, MAX_PRODUCT_GALLERY_IMAGES).filter(
+    (img) => img !== primary
+  );
+  return [primary, ...extras];
 }
 
 export interface CompressImageOptions {

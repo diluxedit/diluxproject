@@ -23,6 +23,7 @@ export function Navbar() {
     {to: '/services', label: t.nav.services},
     {to: '/products', label: t.nav.products},
     {to: '/projects', label: t.nav.projects},
+    {to: '/gallery', label: t.nav.gallery},
     {to: '/insights', label: t.nav.insights},
     {to: '/contact', label: t.nav.contact},
   ];
@@ -49,7 +50,7 @@ export function Navbar() {
 
         <nav
           aria-label="Primary navigation"
-          className="hidden lg:flex items-center gap-5 xl:gap-6"
+          className="hidden lg:flex items-center gap-4 xl:gap-5"
         >
           {navItems.map((item) => (
             <NavLink

@@ -17,6 +17,7 @@ export function Footer() {
     {to: '/services', label: t.nav.services},
     {to: '/products', label: t.nav.products},
     {to: '/projects', label: t.nav.projects},
+    {to: '/gallery', label: t.nav.gallery},
     {to: '/insights', label: t.nav.insights},
     {to: '/contact', label: t.nav.contact},
   ];

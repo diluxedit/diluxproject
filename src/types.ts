@@ -72,10 +72,45 @@ export interface ProductItem {
   categoryLabel: LocalizedText;
   status: LocalizedText;
   image: string;
+  galleryImages?: string[];
   imageAlt: LocalizedText;
   shortDescription: LocalizedText;
   fullDescription: LocalizedText;
   capabilities: LocalizedList;
+}
+
+export type ProductOrderStatus = 'new' | 'contacted' | 'in_progress' | 'completed' | 'archived';
+
+export interface ProductOrderFormValues {
+  customerName: string;
+  customerEmail: string;
+  customerWhatsapp: string;
+  quantity: number;
+  notes: string;
+}
+
+export interface ProductOrderFormErrors {
+  customerName?: string;
+  customerEmail?: string;
+  customerWhatsapp?: string;
+  quantity?: string;
+  notes?: string;
+}
+
+export interface ProductOrderItem {
+  id: string;
+  productId: string;
+  productSlug: string;
+  productName: string;
+  customerName: string;
+  customerEmail: string;
+  customerWhatsapp: string;
+  quantity: number;
+  notes: string;
+  language: Language;
+  status: ProductOrderStatus;
+  createdAtMillis: number;
+  updatedAtMillis: number;
 }
 
 export type ProjectCategory =
@@ -174,3 +209,25 @@ export interface FounderAchievementItem {
   description: LocalizedText;
   sortOrder?: number;
 }
+
+export type GalleryCategory =
+  | 'Activities & Team'
+  | 'Infrastructure & Lab'
+  | 'Products & UI'
+  | 'Creative Works'
+  | 'Events & Milestones';
+
+export interface GalleryItem {
+  id: string;
+  title: LocalizedText;
+  caption: LocalizedText;
+  category: GalleryCategory;
+  categoryLabel: LocalizedText;
+  capturedDate: string;
+  location: string;
+  image: string;
+  imageAlt: LocalizedText;
+  featured: boolean;
+  sortOrder: number;
+}
+

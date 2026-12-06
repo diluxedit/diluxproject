@@ -7,16 +7,27 @@ import {
   getRelatedArticles,
   filterProductsByCategory,
   filterServicesByDivision,
+  filterGalleryByCategory,
 } from './filters';
-import {validateContactForm, buildWhatsAppInquiryUrl} from './validation';
+import {
+  validateContactForm,
+  buildWhatsAppInquiryUrl,
+  validateProductOrderForm,
+  buildDirectWhatsAppChatUrl,
+  buildProductOrderWhatsAppUrl,
+} from './validation';
 import {
   DEFAULT_BRAND_LOGO_URL,
   DEFAULT_HERO_IMAGE_URL,
+  MAX_PRODUCT_GALLERY_IMAGES,
+  getProductAllImages,
   isSafeImageRef,
   sanitizeImageRef,
+  sanitizeImageRefList,
 } from './imageMedia';
 import {
   DEFAULT_ARTICLE_CATEGORIES,
+  GALLERY_CATEGORY_MAP,
   buildMailtoUrl,
   getSelectableArticleCategories,
   normalizeTikTokUrl,
@@ -24,10 +35,12 @@ import {
   resolveArticleCategoryLabel,
   serializeArticleCategoryPayload,
   serializeFounderAchievementPayload,
+  serializeGalleryPayload,
   serializeSiteContactPayload,
   serializeSiteHomePayload,
   validateArticleCategory,
   validateFounderAchievement,
+  validateGalleryItem,
   validateSiteContactSettings,
 } from './cmsPayloads';
 import {
@@ -36,7 +49,7 @@ import {
   isElementInRevealRange,
   shouldPlayInitialEntrance,
 } from './entrance';
-import type {ArticleItem, ProductItem, ProjectItem, ServiceItem} from '../types';
+import type {ArticleItem, GalleryItem, ProductItem, ProjectItem, ServiceItem} from '../types';
 
 test('resolveInitialLanguage defaults to Indonesian and accepts valid codes', () => {
   assert.equal(DEFAULT_LANGUAGE, 'id');
@@ -394,4 +407,183 @@ test('validateArticleCategory, getSelectableArticleCategories, and resolveArticl
   assert.equal(filterArticlesByCategory([articleSample, orphanArticle], 'legacy-topic').length, 1);
   assert.equal(filterArticlesByCategory([articleSample, orphanArticle], 'All').length, 2);
 });
+
+test('filterGalleryByCategory and validateGalleryItem validate photos and filter accurately', () => {
+  const galleryItems = [
+    {id: 'g1', category: 'Activities & Team'},
+    {id: 'g2', category: 'Infrastructure & Lab'},
+    {id: 'g3', category: 'Creative Works'},
+  ] as GalleryItem[];
+
+  assert.equal(filterGalleryByCategory(galleryItems, 'All').length, 3);
+  assert.equal(filterGalleryByCategory(galleryItems, 'Infrastructure & Lab').length, 1);
+  assert.equal(filterGalleryByCategory(galleryItems, 'Events & Milestones').length, 0);
+
+  const invalid = validateGalleryItem(
+    {
+      id: 'g-bad',
+      title: {id: 'A', en: ''},
+      caption: {id: 'no', en: ''},
+      category: 'Activities & Team',
+      categoryLabel: GALLERY_CATEGORY_MAP['Activities & Team'],
+      capturedDate: '26',
+      location: 'X',
+      image: '',
+      imageAlt: {id: '', en: ''},
+      featured: false,
+      sortOrder: 0,
+    },
+    'id'
+  );
+  assert.equal(invalid.isValid, false);
+  assert.ok(invalid.errors.title);
+  assert.ok(invalid.errors.caption);
+  assert.ok(invalid.errors.capturedDate);
+  assert.ok(invalid.errors.location);
+  assert.ok(invalid.errors.image);
+
+  const valid = validateGalleryItem(
+    {
+      id: 'studio-photo',
+      title: {id: 'Foto Studio DILUX', en: ''},
+      caption: {id: 'Dokumentasi sesi rekayasa sistem di studio internal.', en: ''},
+      category: 'Activities & Team',
+      categoryLabel: GALLERY_CATEGORY_MAP['Activities & Team'],
+      capturedDate: '2026-11',
+      location: 'Studio DILUX · Banjar',
+      image: '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+      imageAlt: {id: '', en: ''},
+      featured: true,
+      sortOrder: 1,
+    },
+    'id'
+  );
+  assert.equal(valid.isValid, true);
+  assert.deepEqual(valid.errors, {});
+
+  const serialized = serializeGalleryPayload(
+    {
+      id: 'studio-photo',
+      title: {id: 'Foto Studio DILUX', en: ''},
+      caption: {id: 'Dokumentasi sesi rekayasa sistem di studio internal.', en: ''},
+      category: 'Activities & Team',
+      categoryLabel: GALLERY_CATEGORY_MAP['Activities & Team'],
+      capturedDate: '2026-11',
+      location: 'Studio DILUX · Banjar',
+      image: '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+      imageAlt: {id: '', en: ''},
+      featured: true,
+      sortOrder: 1,
+    },
+    'admin-uid-1',
+    {createdAt: 'CREATED', updatedAt: 'UPDATED'}
+  );
+  assert.equal(serialized.titleEn, 'Foto Studio DILUX');
+  assert.equal(serialized.captionEn, 'Dokumentasi sesi rekayasa sistem di studio internal.');
+  assert.equal(serialized.imageAltId, 'Foto Studio DILUX');
+});
+
+test('sanitizeImageRefList and getProductAllImages deduplicate, filter unsafe URIs, and cap gallery size', () => {
+  const mixedList = [
+    '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+    'javascript:alert(1)',
+    'data:image/svg+xml;base64,PHN2Zz4=',
+    '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+    'https://cdn.diluxgroup.my.id/p1.webp',
+    'https://cdn.diluxgroup.my.id/p2.webp',
+    'https://cdn.diluxgroup.my.id/p3.webp',
+    'https://cdn.diluxgroup.my.id/p4.webp',
+    'https://cdn.diluxgroup.my.id/p5-extra-beyond-cap.webp',
+  ];
+
+  const cleaned = sanitizeImageRefList(mixedList, MAX_PRODUCT_GALLERY_IMAGES);
+  assert.equal(cleaned.length, 5);
+  assert.equal(cleaned.includes('javascript:alert(1)'), false);
+  assert.equal(cleaned.includes('https://cdn.diluxgroup.my.id/p5-extra-beyond-cap.webp'), false);
+
+  const allPhotos = getProductAllImages({
+    image: '/src/assets/images/project_web_platform_1795578912321.jpg',
+    galleryImages: [
+      '/src/assets/images/project_web_platform_1795578912321.jpg',
+      '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+      'javascript:evil()',
+      'https://cdn.diluxgroup.my.id/p1.webp',
+    ],
+  });
+  assert.deepEqual(allPhotos, [
+    '/src/assets/images/project_web_platform_1795578912321.jpg',
+    '/src/assets/images/gallery_software_studio_1796540416441.jpg',
+    'https://cdn.diluxgroup.my.id/p1.webp',
+  ]);
+});
+
+test('validateProductOrderForm enforces customer, WhatsApp, integer quantity, and notes rules', () => {
+  const invalid = validateProductOrderForm(
+    {
+      customerName: 'A',
+      customerEmail: 'bad-email',
+      customerWhatsapp: '0812',
+      quantity: 0,
+      notes: 'ok',
+    },
+    'id'
+  );
+  assert.equal(invalid.isValid, false);
+  assert.ok(invalid.errors.customerName);
+  assert.ok(invalid.errors.customerEmail);
+  assert.ok(invalid.errors.customerWhatsapp);
+  assert.ok(invalid.errors.quantity);
+  assert.ok(invalid.errors.notes);
+
+  const nonInteger = validateProductOrderForm(
+    {
+      customerName: 'Andi Pratama',
+      customerEmail: 'andi@example.com',
+      customerWhatsapp: '081234567890',
+      quantity: 2.5,
+      notes: 'Butuh lisensi operasional tahunan.',
+    },
+    'en'
+  );
+  assert.equal(nonInteger.isValid, false);
+  assert.ok(nonInteger.errors.quantity);
+
+  const valid = validateProductOrderForm(
+    {
+      customerName: 'Andi Pratama',
+      customerEmail: 'andi@example.com',
+      customerWhatsapp: '0812-3456-7890',
+      quantity: 3,
+      notes: 'Kami butuh implementasi dan pelatihan tim.',
+    },
+    'id'
+  );
+  assert.equal(valid.isValid, true);
+  assert.deepEqual(valid.errors, {});
+});
+
+test('buildDirectWhatsAppChatUrl and buildProductOrderWhatsAppUrl format links safely', () => {
+  assert.equal(buildDirectWhatsAppChatUrl('0812-3456-7890'), 'https://wa.me/6281234567890');
+  assert.equal(buildDirectWhatsAppChatUrl('+62 859-0042-3380'), 'https://wa.me/6285900423380');
+
+  const orderWa = buildProductOrderWhatsAppUrl(
+    'DiluxFlow ERP',
+    {
+      customerName: 'Siti Rahma',
+      customerEmail: 'siti@example.com',
+      customerWhatsapp: '081234567890',
+      quantity: 2,
+      notes: 'Ingin aktivasi paket bisnis.',
+    },
+    'id',
+    'https://wa.me/6285900423380',
+    'ord-abc-123'
+  );
+  assert.ok(orderWa.startsWith('https://wa.me/6285900423380?text='));
+  assert.ok(orderWa.includes('DiluxFlow%20ERP'));
+  assert.ok(orderWa.includes('ord-abc-123'));
+  assert.ok(orderWa.includes('Siti%20Rahma'));
+});
+
+
 

@@ -1,9 +1,10 @@
-import {ArrowRight, ExternalLink} from 'lucide-react';
+import {ArrowRight, ExternalLink, ShoppingBag} from 'lucide-react';
 import {Link} from 'react-router-dom';
 import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
 import type {ArticleItem, Division, ProductItem, ProjectItem, ServiceItem} from '../types';
 import {resolveArticleCategoryLabel} from '../utils/cmsPayloads';
+import {getProductAllImages} from '../utils/imageMedia';
 import {DivisionIcon, ServiceIcon} from './Icons';
 import {SafeImage} from './SafeImage';
 
@@ -122,18 +123,21 @@ export function ServiceCard({
 export function ProductCard({
   product,
   onSelect,
+  onOrder,
 }: {
   product: ProductItem;
   onSelect?: (product: ProductItem) => void;
+  onOrder?: (product: ProductItem) => void;
 }) {
   const {t, localize} = useLanguage();
+  const allImages = getProductAllImages(product);
 
   return (
-    <article className="liquid-glass-light liquid-glass-light-interactive rounded-2xl overflow-hidden flex flex-col justify-between">
+    <article className="liquid-glass-light liquid-glass-light-interactive rounded-2xl overflow-hidden flex flex-col justify-between w-full">
       <div>
-        <div className="aspect-[4/3] w-full overflow-hidden bg-[#0B1428] liquid-glass-sheen">
+        <div className="aspect-[4/3] w-full overflow-hidden bg-[#0B1428] liquid-glass-sheen relative">
           <SafeImage
-            src={product.image}
+            src={allImages[0]}
             alt={localize(product.imageAlt)}
             className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.02]"
           />
@@ -149,6 +153,14 @@ export function ProductCard({
             <span>{localize(product.categoryLabel)}</span>
             <span aria-hidden="true">·</span>
             <span>{localize(product.status)}</span>
+            {allImages.length > 1 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-mono-tabular font-medium text-[#0F172A]">
+                  {allImages.length} {t.products.photoCountLabel}
+                </span>
+              </>
+            )}
           </div>
           <h3 className="font-display text-lg font-bold tracking-tight text-[#0F172A]">
             {product.name}
@@ -164,7 +176,7 @@ export function ProductCard({
           <button
             type="button"
             onClick={() => onSelect(product)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F172A] hover:text-[#2563EB] transition-colors cursor-pointer whitespace-nowrap"
           >
             <span>{t.common.learnMore}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -172,10 +184,29 @@ export function ProductCard({
         ) : (
           <Link
             to={`/products?item=${product.slug}`}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2563EB] hover:text-[#1D4ED8] transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#0F172A] hover:text-[#2563EB] transition-colors whitespace-nowrap"
           >
             <span>{t.common.learnMore}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </Link>
+        )}
+
+        {onOrder ? (
+          <button
+            type="button"
+            onClick={() => onOrder(product)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{t.products.orderButton}</span>
+          </button>
+        ) : (
+          <Link
+            to={`/products?item=${product.slug}&order=1`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-xl transition-colors whitespace-nowrap shadow-xs"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{t.products.orderButton}</span>
           </Link>
         )}
       </div>

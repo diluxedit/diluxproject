@@ -2,6 +2,8 @@ import type {
   ArticleCategory,
   ArticleItem,
   DivisionId,
+  GalleryCategory,
+  GalleryItem,
   ProductCategory,
   ProductItem,
   ProjectCategory,
@@ -63,3 +65,14 @@ export function filterServicesByDivision(
   }
   return services.filter((service) => service.divisionId === divisionId);
 }
+
+export function filterGalleryByCategory(
+  items: GalleryItem[],
+  category: GalleryCategory | 'All'
+): GalleryItem[] {
+  if (category === 'All') {
+    return items;
+  }
+  return items.filter((item) => item.category === category);
+}
+

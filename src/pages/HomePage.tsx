@@ -18,8 +18,8 @@ import {useLanguage} from '../context/LanguageContext';
 import {buildMailtoUrl} from '../utils/cmsPayloads';
 
 export function HomePage() {
-  const {language, t} = useLanguage();
-  const {homeSettings, contactSettings, divisions, services, products, projects, articles} =
+  const {language, t, localize} = useLanguage();
+  const {homeSettings, contactSettings, divisions, services, products, projects, articles, gallery} =
     useFirebase();
 
   const flaggedServices = services.filter((s) => s.featured);
@@ -33,6 +33,9 @@ export function HomePage() {
 
   const flaggedArticles = articles.filter((a) => a.featured);
   const latestArticles = flaggedArticles.length > 0 ? flaggedArticles : articles.slice(0, 3);
+
+  const flaggedGallery = gallery.filter((g) => g.featured);
+  const featuredGallery = (flaggedGallery.length > 0 ? flaggedGallery : gallery).slice(0, 4);
 
   const heroEyebrow =
     language === 'en' ? homeSettings.heroEyebrowEn : homeSettings.heroEyebrowId;
@@ -350,6 +353,55 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      {/* SECTION G2 — FEATURED GALLERY */}
+      {featuredGallery.length > 0 && (
+        <section className="py-16 sm:py-20 dilux-glass-canvas-soft">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <RevealSection>
+              <SectionHeader
+                kicker={t.home.galleryKicker}
+                title={t.home.galleryTitle}
+                subtitle={t.home.gallerySubtitle}
+                action={
+                  <Button to="/gallery" variant="outline">
+                    <span>{t.common.viewAll}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </Button>
+                }
+              />
+            </RevealSection>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+              {featuredGallery.map((item, idx) => (
+                <RevealSection key={item.id} delayIndex={idx} variant="scale" className="flex">
+                  <Link
+                    to={`/gallery?item=${encodeURIComponent(item.id)}`}
+                    className="group w-full rounded-2xl overflow-hidden liquid-glass-light liquid-glass-light-interactive flex flex-col"
+                  >
+                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#0B1428]">
+                      <SafeImage
+                        src={item.image}
+                        alt={localize(item.imageAlt)}
+                        className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.04]"
+                      />
+                    </div>
+                    <div className="p-5 flex-1 flex flex-col">
+                      <p className="text-xs font-medium text-[#2563EB]">
+                        {localize(item.categoryLabel)}
+                        <span className="text-[#64748B]"> · {item.capturedDate}</span>
+                      </p>
+                      <h3 className="mt-1.5 font-display text-base font-bold text-[#0F172A] tracking-tight group-hover:text-[#2563EB] transition-colors line-clamp-2">
+                        {localize(item.title)}
+                      </h3>
+                      <p className="mt-1.5 text-xs text-[#64748B] truncate">{item.location}</p>
+                    </div>
+                  </Link>
+                </RevealSection>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* SECTION H — CALL TO ACTION */}
       <section className="py-16 sm:py-20 dilux-glass-canvas-dark text-white border-t border-white/10">
