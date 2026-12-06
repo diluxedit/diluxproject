@@ -10,6 +10,7 @@ import {useFirebase} from '../context/FirebaseContext';
 import {useLanguage} from '../context/LanguageContext';
 import type {ProjectCategory} from '../types';
 import {filterProjectsByCategory} from '../utils/filters';
+import {buildProjectJsonLd, buildWebPageJsonLd} from '../utils/seo';
 
 const PROJECT_CATEGORIES: {value: ProjectCategory | 'All'; idLabel: string; enLabel: string}[] = [
   {value: 'All', idLabel: 'Semua', enLabel: 'All'},
@@ -51,12 +52,37 @@ export function ProjectsPage() {
   if (selectedProject) {
     const division = divisions.find((d) => d.id === selectedProject.divisionId);
     const projectTitle = localize(selectedProject.title);
+    const projectDesc = localize(selectedProject.shortDescription);
+    const projectPath = `/projects/${selectedProject.slug}`;
 
     return (
       <>
         <PageHead
           title={`${projectTitle} — ${t.brand.name}`}
-          description={localize(selectedProject.shortDescription)}
+          description={projectDesc}
+          canonicalPath={projectPath}
+          image={selectedProject.image}
+          structuredData={buildWebPageJsonLd({
+            title: `${projectTitle} — ${t.brand.name}`,
+            description: projectDesc,
+            path: projectPath,
+            language,
+            breadcrumbs: [
+              {name: t.nav.home, path: '/'},
+              {name: t.nav.projects, path: '/projects'},
+              {name: projectTitle, path: projectPath},
+            ],
+            extraNode: buildProjectJsonLd({
+              title: projectTitle,
+              description: projectDesc,
+              path: projectPath,
+              image: selectedProject.image,
+              year: selectedProject.year,
+              category: localize(selectedProject.categoryLabel),
+              technologies: selectedProject.technologies,
+              language,
+            }),
+          })}
         />
 
         <section className="dilux-glass-canvas-dark text-white py-12 sm:py-16">

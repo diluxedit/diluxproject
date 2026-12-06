@@ -1097,7 +1097,7 @@ export function AdminPage() {
 
   return (
     <>
-      <PageHead title={t.admin.pageTitle} description={t.admin.pageDescription} />
+      <PageHead title={t.admin.pageTitle} description={t.admin.pageDescription} noIndex />
 
       <section className="dilux-glass-canvas-dark text-white py-12 sm:py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row md:items-end justify-between gap-6">

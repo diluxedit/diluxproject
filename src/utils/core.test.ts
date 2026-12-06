@@ -49,6 +49,15 @@ import {
   isElementInRevealRange,
   shouldPlayInitialEntrance,
 } from './entrance';
+import {
+  PRIMARY_SITE_URL,
+  buildArticleJsonLd,
+  buildCanonicalUrl,
+  buildProjectJsonLd,
+  buildWebPageJsonLd,
+  normalizeCanonicalPath,
+  resolveAbsoluteSeoUrl,
+} from './seo';
 import type {ArticleItem, GalleryItem, ProductItem, ProjectItem, ServiceItem} from '../types';
 
 test('resolveInitialLanguage defaults to Indonesian and accepts valid codes', () => {
@@ -584,6 +593,69 @@ test('buildDirectWhatsAppChatUrl and buildProductOrderWhatsAppUrl format links s
   assert.ok(orderWa.includes('ord-abc-123'));
   assert.ok(orderWa.includes('Siti%20Rahma'));
 });
+
+test('SEO helpers normalize canonical paths, resolve absolute URLs, and build Schema.org JSON-LD for diluxgroup.my.id', () => {
+  assert.equal(PRIMARY_SITE_URL, 'https://diluxgroup.my.id');
+  assert.equal(normalizeCanonicalPath('/about/?skipIntro=1#founder'), '/about');
+  assert.equal(normalizeCanonicalPath('/products/'), '/products');
+  assert.equal(normalizeCanonicalPath('/'), '/');
+
+  assert.equal(buildCanonicalUrl('/about?skipIntro=1'), 'https://diluxgroup.my.id/about');
+  assert.equal(buildCanonicalUrl('/'), 'https://diluxgroup.my.id/');
+
+  assert.equal(
+    resolveAbsoluteSeoUrl('/src/assets/images/hero_dilux_tech_1795578910701.jpg'),
+    'https://diluxgroup.my.id/src/assets/images/hero_dilux_tech_1795578910701.jpg'
+  );
+  assert.equal(
+    resolveAbsoluteSeoUrl('data:image/jpeg;base64,/9j/4AAQ='),
+    'https://diluxgroup.my.id/assets/aistudio/e234c0e0498930d16df42529266fedc9_tplv-tiktokx-cropcenter_1080_1080_75ba3403.jpeg'
+  );
+
+  const articleLd = buildArticleJsonLd({
+    title: 'Arsitektur Modular',
+    description: 'Panduan arsitektur web.',
+    path: '/insights/demo-modular-web-architecture',
+    image: '/src/assets/images/project_web_platform_1795578912321.jpg',
+    publishedAt: '2026-10-18',
+    author: 'DILUX EDITORIAL',
+    section: 'Perangkat Lunak',
+    language: 'id',
+  });
+  assert.equal(articleLd['@type'], 'Article');
+  assert.equal(
+    articleLd.mainEntityOfPage,
+    'https://diluxgroup.my.id/insights/demo-modular-web-architecture'
+  );
+
+  const projectLd = buildProjectJsonLd({
+    title: 'Portal Korporasi',
+    description: 'Ringkasan proyek.',
+    path: '/projects/demo-corporate-portal',
+    year: '2026',
+    category: 'Website',
+    technologies: ['React', 'TypeScript'],
+    language: 'id',
+  });
+  assert.equal(projectLd['@type'], 'CreativeWork');
+  assert.equal(projectLd.url, 'https://diluxgroup.my.id/projects/demo-corporate-portal');
+
+  const graph = buildWebPageJsonLd({
+    title: 'Tentang Kami — DILUX GROUP',
+    description: 'Profil resmi DiluxGroup.',
+    path: '/about',
+    language: 'id',
+    breadcrumbs: [
+      {name: 'Beranda', path: '/'},
+      {name: 'Tentang Kami', path: '/about'},
+    ],
+    extraNode: articleLd,
+  });
+  assert.equal(graph['@context'], 'https://schema.org');
+  assert.equal(Array.isArray(graph['@graph']), true);
+  assert.equal((graph['@graph'] as unknown[]).length, 3);
+});
+
 
 
 

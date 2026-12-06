@@ -11,10 +11,11 @@ import {useLanguage} from '../context/LanguageContext';
 import type {ArticleCategory} from '../types';
 import {resolveArticleCategoryLabel} from '../utils/cmsPayloads';
 import {filterArticlesByCategory, getRelatedArticles} from '../utils/filters';
+import {buildArticleJsonLd, buildWebPageJsonLd} from '../utils/seo';
 
 export function InsightsPage() {
   const {slug} = useParams<{slug?: string}>();
-  const {t, localize} = useLanguage();
+  const {language, t, localize} = useLanguage();
   const {articles, articleCategories} = useFirebase();
   const [activeCategory, setActiveCategory] = useState<ArticleCategory>('All');
 
@@ -47,13 +48,42 @@ export function InsightsPage() {
 
   if (selectedArticle) {
     const articleTitle = localize(selectedArticle.title);
+    const articleExcerpt = localize(selectedArticle.excerpt);
+    const articleCategory = localize(
+      resolveArticleCategoryLabel(selectedArticle, articleCategories)
+    );
+    const articlePath = `/insights/${selectedArticle.slug}`;
     const related = getRelatedArticles(articles, selectedArticle.slug, 2);
 
     return (
       <>
         <PageHead
           title={`${articleTitle} — ${t.brand.name}`}
-          description={localize(selectedArticle.excerpt)}
+          description={articleExcerpt}
+          canonicalPath={articlePath}
+          ogType="article"
+          image={selectedArticle.image}
+          structuredData={buildWebPageJsonLd({
+            title: `${articleTitle} — ${t.brand.name}`,
+            description: articleExcerpt,
+            path: articlePath,
+            language,
+            breadcrumbs: [
+              {name: t.nav.home, path: '/'},
+              {name: t.nav.insights, path: '/insights'},
+              {name: articleTitle, path: articlePath},
+            ],
+            extraNode: buildArticleJsonLd({
+              title: articleTitle,
+              description: articleExcerpt,
+              path: articlePath,
+              image: selectedArticle.image,
+              publishedAt: selectedArticle.publishedAt,
+              author: selectedArticle.author,
+              section: articleCategory,
+              language,
+            }),
+          })}
         />
 
         <article className="dilux-glass-canvas-soft">

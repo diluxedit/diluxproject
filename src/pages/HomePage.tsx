@@ -57,8 +57,14 @@ export function HomePage() {
   return (
     <>
       <PageHead
-        title={`${t.brand.name} — ${t.brand.tagline}`}
-        description={t.brand.shortDescription}
+        title={`${t.brand.name} (DiluxGroup) — ${t.brand.tagline}`}
+        description={
+          language === 'en'
+            ? 'Official website of DILUX GROUP (DiluxGroup) at diluxgroup.my.id. Software engineering, web applications, IT infrastructure, creative design, and technology exploration.'
+            : 'Situs resmi DILUX GROUP (DiluxGroup) di diluxgroup.my.id. Rekayasa perangkat lunak, aplikasi web, infrastruktur jaringan TI, desain kreatif, dan inovasi.'
+        }
+        canonicalPath="/"
+        image={homeSettings.heroImageUrl}
       />
 
       {/* SECTION A — HERO */}
